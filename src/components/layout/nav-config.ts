@@ -4,7 +4,7 @@ import {
 } from "lucide-react";
 import type { Role } from "@/lib/roles";
 
-export type NavItem = { href: string; label: string; icon: LucideIcon; exact?: boolean; soon?: boolean; mobile?: boolean };
+export type NavItem = { href: string; label: string; short?: string; icon: LucideIcon; exact?: boolean; soon?: boolean; mobile?: boolean };
 
 export const NAV: Record<Role, NavItem[]> = {
   admin: [
@@ -12,7 +12,7 @@ export const NAV: Record<Role, NavItem[]> = {
     { href: "/admin/employees", label: "Employees", icon: Users, mobile: true },
     { href: "/admin/teams", label: "Teams", icon: UsersRound, mobile: true },
     { href: "/admin/manager-assignment", label: "Manager assignment", icon: GitBranch },
-    { href: "/admin/hierarchy", label: "Reporting hierarchy", icon: Network, mobile: true },
+    { href: "/admin/hierarchy", label: "Reporting hierarchy", short: "Hierarchy", icon: Network, mobile: true },
     { href: "/admin/activity", label: "Activity log", icon: History },
     { href: "/admin/meeting-sessions", label: "Meeting sessions", icon: CalendarClock, soon: true },
     { href: "/admin/ldp-models", label: "LDP models", icon: Layers, soon: true },
@@ -21,7 +21,7 @@ export const NAV: Record<Role, NavItem[]> = {
   sales_manager: [
     { href: "/manager", label: "Dashboard", icon: LayoutDashboard, exact: true, mobile: true },
     { href: "/manager/team", label: "My team", icon: UsersRound, mobile: true },
-    { href: "/account", label: "My profile", icon: UserRound, mobile: true },
+    { href: "/account", label: "My profile", short: "Profile", icon: UserRound, mobile: true },
   ],
   telecaller: [
     { href: "/telecaller", label: "Dashboard", icon: LayoutDashboard, exact: true, mobile: true },

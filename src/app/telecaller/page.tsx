@@ -50,7 +50,12 @@ export default async function TelecallerDashboard() {
               <>
                 <p className="font-display text-lg font-semibold text-ink">{team.name}</p>
                 {team.description && <p className="mt-1 text-sm text-slate">{team.description}</p>}
-                <p className="mt-3 text-sm text-slate">Led by {team.manager_name ?? "no manager yet"}</p>
+                {/* Telecallers cannot read other profiles, so the manager's name comes from get_my_manager() */}
+                {team.manager_id ? (
+                  team.manager_id === manager?.id && <p className="mt-3 text-sm text-slate">Led by {manager.full_name}</p>
+                ) : (
+                  <p className="mt-3 text-sm text-slate">This team has no manager yet.</p>
+                )}
               </>
             ) : (
               <p className="flex items-center gap-2 text-sm text-slate"><UsersRound className="size-4" aria-hidden />You are not in a team yet.</p>

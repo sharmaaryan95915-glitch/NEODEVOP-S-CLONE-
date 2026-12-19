@@ -28,7 +28,7 @@ export function EditEmployeeForm({ employee, isSelf }: { employee: Employee; isS
           <Input name="full_name" defaultValue={employee.full_name} required error={e.full_name} />
         </Field>
         <Field label="Mobile number" name="mobile" error={e.mobile} hint="Changing it changes their login ID." required>
-          <Input name="mobile" type="tel" inputMode="numeric" maxLength={14} defaultValue={employee.mobile} className="tabular" required error={e.mobile} />
+          <Input name="mobile" type="tel" inputMode="numeric" maxLength={16} defaultValue={employee.mobile} className="tabular" required error={e.mobile} />
         </Field>
       </div>
       <Field

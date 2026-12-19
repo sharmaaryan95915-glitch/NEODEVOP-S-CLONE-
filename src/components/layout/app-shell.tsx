@@ -98,7 +98,7 @@ export function AppShell({ role, name, children }: Props) {
                   <span className={cn("grid h-7 w-12 place-items-center rounded-full transition-colors", active && "bg-pay-50")}>
                     <Icon className="size-5" aria-hidden />
                   </span>
-                  {item.label.replace("Reporting ", "")}
+                  {item.short ?? item.label}
                 </Link>
               </li>
             );

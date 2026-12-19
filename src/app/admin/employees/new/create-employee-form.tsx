@@ -23,7 +23,7 @@ export function CreateEmployeeForm({ managers, teams }: { managers: Option[]; te
           <Input name="full_name" autoComplete="off" required error={e.full_name} />
         </Field>
         <Field label="Mobile number" name="mobile" error={e.mobile} hint="10 digits. This is their login ID." required>
-          <Input name="mobile" type="tel" inputMode="numeric" maxLength={14} placeholder="98765 43210" className="tabular" required error={e.mobile} />
+          <Input name="mobile" type="tel" inputMode="numeric" maxLength={16} placeholder="98765 43210" className="tabular" required error={e.mobile} />
         </Field>
       </div>
 

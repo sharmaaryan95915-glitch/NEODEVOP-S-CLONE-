@@ -22,6 +22,7 @@ values
 -- Bootstrap admin, inserted as the database owner (as scripts/create-admin does with the service role)
 insert into public.profiles (id, full_name, mobile, role)
 values ('00000000-0000-0000-0000-0000000000a1', 'Asha Admin', '9000000001', 'admin');
+-- Tests use 90000000xx mobiles so they do not clash with data already in a dev database
 
 create or replace function pg_temp.login(uid uuid) returns void language plpgsql as $$
 begin
@@ -74,7 +75,10 @@ select throws_ok($$ select public.admin_assign_to_team((select id from public.te
 select is((select manager_name from public.employee_directory where id = '00000000-0000-0000-0000-0000000000c1'), 'Meera Manager', 't1 reports to Meera via team');
 select is((select manager_name from public.employee_directory where id = '00000000-0000-0000-0000-0000000000c2'), 'Meera Manager', 't2 reports to Meera via team');
 select is((select manager_name from public.employee_directory where id = '00000000-0000-0000-0000-0000000000c3'), 'Mohan Manager', 't3 reports to Mohan via team');
-select is((select count(*)::int from public.employee_directory), 7, 'admin sees every employee');
+select pg_temp.logout();
+select set_config('test.total_profiles', (select count(*)::text from public.profiles), true);
+select pg_temp.login('00000000-0000-0000-0000-0000000000a1');
+select is((select count(*)::int from public.employee_directory), current_setting('test.total_profiles')::int, 'admin sees every employee');
 
 -- Admin safety rails
 select throws_ok($$ select public.admin_update_employee('00000000-0000-0000-0000-0000000000a1', 'Asha Admin', '9000000001', 'telecaller') $$, '42501', null, 'admin cannot change own role');

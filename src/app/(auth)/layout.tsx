@@ -42,7 +42,7 @@ function LinkMotif({ compact = false }: { compact?: boolean }) {
     <svg
       aria-hidden
       viewBox="0 0 600 600"
-      className={compact ? "absolute -right-24 -top-16 h-[340px] w-[340px] opacity-60" : "absolute -right-40 top-1/2 h-[820px] w-[820px] -translate-y-1/2"}
+      className={compact ? "absolute -right-24 -top-16 h-[340px] w-[340px] opacity-60" : "absolute -bottom-56 -right-56 h-[680px] w-[680px]"}
       fill="none"
     >
       <g transform="rotate(12 300 300)" strokeWidth="46" strokeLinecap="round">

@@ -42,9 +42,9 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
       />
 
       <Card>
-        <form className="grid gap-3 border-b border-line p-4 sm:grid-cols-[1fr_auto_auto_auto]" role="search">
+        <form className="grid grid-cols-2 gap-3 border-b border-line p-4 sm:grid-cols-[1fr_auto_auto_auto]" role="search">
           {sp.role && <input type="hidden" name="role" value={sp.role} />}
-          <div className="relative">
+          <div className="relative col-span-2 sm:col-span-1">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate" aria-hidden />
             <Input name="q" defaultValue={sp.q} placeholder="Search by name or mobile" className="pl-10" aria-label="Search employees" />
           </div>
@@ -58,7 +58,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
             <option value="none">No team</option>
             {teams.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
           </Select>
-          <button type="submit" className={buttonClass("secondary")}>Search</button>
+          <button type="submit" className={buttonClass("secondary", "md", "col-span-2 sm:col-span-1")}>Search</button>
         </form>
 
         <nav aria-label="Filter by role" className="flex gap-2 overflow-x-auto border-b border-line px-4 py-3">

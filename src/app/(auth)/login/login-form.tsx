@@ -26,7 +26,7 @@ export function LoginForm({ notice }: { notice?: string }) {
             inputMode="numeric"
             autoComplete="username"
             placeholder="98765 43210"
-            maxLength={14}
+            maxLength={16}
             required
             className="tabular pl-12"
             error={state.fieldErrors?.mobile}
