@@ -1,6 +1,11 @@
 import type { NextConfig } from "next";
 
+// BUILD_STANDALONE=1 (scripts/package-cpanel.sh) makes a self-contained server for cPanel hosting.
+// Render keeps the normal build and `next start`.
+const standalone = process.env.BUILD_STANDALONE === "1";
+
 const nextConfig: NextConfig = {
+  ...(standalone ? { output: "standalone" as const, images: { unoptimized: true } } : {}),
   // Authenticated pages are rendered per request from the session cookie.
   cacheComponents: false,
   poweredByHeader: false,

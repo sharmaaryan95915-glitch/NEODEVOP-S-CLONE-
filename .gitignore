@@ -45,3 +45,4 @@ supabase/.temp
 supabase/.branches
 !.env.example
 tests/e2e/screenshots
+/dist/
