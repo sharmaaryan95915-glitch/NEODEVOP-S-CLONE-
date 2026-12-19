@@ -8,6 +8,14 @@ function required(name: string, value: string | undefined): string {
 }
 
 // NEXT_PUBLIC_* values must be referenced literally so Next.js can inline them.
+/** True once the Supabase URL and publishable key are set. */
+export function isSupabaseConfigured(): boolean {
+  return Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+      (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY),
+  );
+}
+
 export const publicEnv = {
   supabaseUrl: () => required("NEXT_PUBLIC_SUPABASE_URL", process.env.NEXT_PUBLIC_SUPABASE_URL),
   supabaseAnonKey: () =>
