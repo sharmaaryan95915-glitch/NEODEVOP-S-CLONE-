@@ -1,11 +1,11 @@
 // End-to-end check of the Phase 1 completion criteria, driven in a real browser.
-// Needs: MongoDB (MONGODB_URI) with an empty database, the app on BASE_URL, and
+// Needs: PostgreSQL (DATABASE_URL) with an empty ldp_crm schema, the app on BASE_URL, and
 // an Admin created with:  ADMIN_PASSWORD=Admin12345 npm run create-admin -- "Priya Admin" 9876543210
 //
 //   npm run test:e2e
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
-import { MongoClient } from "mongodb";
+import pg from "pg";
 import { mkdirSync } from "node:fs";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
@@ -214,8 +214,8 @@ await check("mobile drawer menu opens and signs out", async () => {
 });
 
 console.log("\n10. Server-side security (no reliance on hidden buttons)");
-const mongo = new MongoClient(process.env.MONGODB_URI);
-const db = mongo.db(process.env.MONGODB_DB || "payandserve_ldp");
+const db = new pg.Pool({ connectionString: process.env.DATABASE_URL, options: "-c search_path=ldp_crm" });
+const q = async (text, params) => (await db.query(text, params)).rows;
 await check("there is no public sign-up page", async () => {
   const s = await session();
   for (const path of ["/signup", "/register"]) {
@@ -225,11 +225,14 @@ await check("there is no public sign-up page", async () => {
   await s.ctx.close();
 });
 await check("passwords are stored only as scrypt hashes", async () => {
-  const docs = await db.collection("profiles").find({}, { projection: { password_hash: 1 } }).toArray();
+  const docs = await q("select password_hash from profiles");
   assert(docs.length >= 5, "expected the test accounts");
   for (const d of docs) assert(d.password_hash.startsWith("scrypt$") && !d.password_hash.includes(TELE.password), "plain password found");
-  const sessions = await db.collection("sessions").find().toArray();
-  assert(sessions.every((x) => /^[0-9a-f]{64}$/.test(x._id)), "session tokens must be stored hashed");
+  const sessions = await q("select token_hash from sessions");
+  assert(sessions.length > 0 && sessions.every((x) => /^[0-9a-f]{64}$/.test(x.token_hash)), "session tokens must be stored hashed");
+  let refused = false;
+  try { await q("update profiles set password_hash = 'plain-text-1' where mobile = $1", [TELE.mobile]); } catch { refused = true; }
+  assert(refused, "database must refuse a non-hashed password");
 });
 const tcApi = await session();
 await login(tcApi.page, TELE);
@@ -255,8 +258,19 @@ await check("repeated wrong passwords lock the account", async () => {
   }
   await login(s.page, TELE2);
   await see(s.page, "Too many failed attempts");
-  await db.collection("profiles").updateOne({ mobile: TELE2.mobile }, { $set: { locked_until: null, failed_logins: 0 } });
+  await q("update profiles set locked_until = null, failed_logins = 0 where mobile = $1", [TELE2.mobile]);
   await s.ctx.close();
+});
+
+await check("database itself refuses role-breaking changes", async () => {
+  const [tc] = await q("select id from profiles where mobile = $1", [TELE.mobile]);
+  const [mg] = await q("select id from profiles where mobile = $1", [MANAGER.mobile]);
+  const refused = async (sql, params) => { try { await q(sql, params); return false; } catch { return true; } };
+  assert(await refused("update teams set manager_id = $1", [tc.id]), "telecaller made a team manager");
+  assert(await refused("update profiles set role = 'admin' where id = $1", [tc.id]), "telecaller in a team promoted");
+  assert(await refused("delete from audit_logs"), "audit log deleted");
+  assert(await refused("delete from team_memberships"), "history deleted");
+  assert(await refused("update profiles set role = 'telecaller' where id = $1", [mg.id]), "team-leading manager demoted");
 });
 
 console.log("\nDeactivation & password reset");
@@ -317,6 +331,6 @@ await check("Admin mobile layout", async () => {
 });
 
 await browser.close();
-await mongo.close();
+await db.end();
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

@@ -1,22 +1,24 @@
 #!/usr/bin/env node
 // Creates an Admin account. Use it once to bootstrap the first Admin; after
-// that, Admins create every other account from the CRM.
+// that, Admins create every other account from the CRM. (On Render you can
+// instead set BOOTSTRAP_ADMIN_NAME / _MOBILE / _PASSWORD: the app then creates
+// the first Admin itself on start-up, only while no Admin exists.)
 //
-//   MONGODB_URI="mongodb+srv://..." node scripts/create-admin.mjs "Full Name" 9876543210
-//   (or: node --env-file=.env.local scripts/create-admin.mjs "Full Name" 9876543210)
+//   DATABASE_URL="postgres://..." node scripts/create-admin.mjs "Full Name" 9876543210
+//   (or: npm run create-admin -- "Full Name" 9876543210, which reads .env.local)
 //
 // The password is read from ADMIN_PASSWORD or asked for interactively.
 // Only a scrypt hash of it is stored, never the password itself.
-import { MongoClient } from "mongodb";
-import { randomBytes, randomUUID, scrypt as scryptCb } from "node:crypto";
+import pg from "pg";
+import { readFile } from "node:fs/promises";
+import { randomBytes, scrypt as scryptCb } from "node:crypto";
 import { promisify } from "node:util";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout, exit } from "node:process";
 
 const scrypt = promisify(scryptCb);
 const [fullName, rawMobile] = process.argv.slice(2);
-const uri = process.env.MONGODB_URI;
-const dbName = process.env.MONGODB_DB || "payandserve_ldp";
+const url = process.env.DATABASE_URL;
 
 function fail(msg) {
   console.error(`\n✖ ${msg}\n`);
@@ -24,7 +26,7 @@ function fail(msg) {
 }
 
 if (!fullName || !rawMobile) fail('Usage: node scripts/create-admin.mjs "Full Name" 9876543210');
-if (!uri) fail("Set MONGODB_URI (see .env.example).");
+if (!url) fail("Set DATABASE_URL (see .env.example).");
 
 let mobile = rawMobile.replace(/\D/g, "");
 if (mobile.length === 12 && mobile.startsWith("91")) mobile = mobile.slice(2);
@@ -44,43 +46,30 @@ const salt = randomBytes(16);
 const hash = await scrypt(password, salt, 64, { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
 const passwordHash = `scrypt$${salt.toString("base64")}$${hash.toString("base64")}`;
 
-const client = new MongoClient(uri, { serverSelectionTimeoutMS: 10000 });
+const host = new URL(url).hostname;
+const client = new pg.Client({
+  connectionString: url,
+  ssl: host.includes(".") && host !== "127.0.0.1" ? { rejectUnauthorized: false } : undefined,
+});
 try {
   await client.connect();
-  const db = client.db(dbName);
-  const profiles = db.collection("profiles");
-  await profiles.createIndex({ mobile: 1 }, { unique: true, name: "profiles_mobile_unique" });
-
-  if (await profiles.findOne({ mobile })) fail("An employee with this mobile number already exists.");
-
-  const id = randomUUID();
-  const now = new Date();
-  await profiles.insertOne({
-    _id: id,
-    full_name: fullName.trim(),
-    mobile,
-    role: "admin",
-    is_active: true,
-    password_hash: passwordHash,
-    failed_logins: 0,
-    locked_until: null,
-    last_login_at: null,
-    created_by: null,
-    created_at: now,
-    updated_at: now,
-  });
-  await db.collection("audit_logs").insertOne({
-    _id: randomUUID(),
-    actor_id: null,
-    action: "employee.created",
-    entity_type: "profile",
-    entity_id: id,
-    details: { full_name: fullName.trim(), mobile, role: "admin", via: "create-admin script" },
-    created_at: now,
-  });
+  await client.query(await readFile(new URL("../db/schema.sql", import.meta.url), "utf8"));
+  await client.query("set search_path = ldp_crm");
+  await client.query("begin");
+  const exists = await client.query("select 1 from profiles where mobile = $1", [mobile]);
+  if (exists.rowCount) fail("An employee with this mobile number already exists.");
+  const { rows } = await client.query(
+    "insert into profiles (full_name, mobile, role, password_hash) values ($1, $2, 'admin', $3) returning id",
+    [fullName.trim().replace(/\s+/g, " "), mobile, passwordHash],
+  );
+  await client.query(
+    "insert into audit_logs (actor_id, action, entity_type, entity_id, details) values (null, 'employee.created', 'profile', $1, $2)",
+    [rows[0].id, { full_name: fullName.trim(), mobile, role: "admin", via: "create-admin script" }],
+  );
+  await client.query("commit");
   console.log(`\n✔ Admin ${fullName} created. Sign in with mobile ${mobile}.\n`);
 } catch (e) {
   fail(`Could not create the Admin: ${e.message}`);
 } finally {
-  await client.close();
+  await client.end();
 }

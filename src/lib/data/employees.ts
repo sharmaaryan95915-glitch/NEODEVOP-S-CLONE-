@@ -1,85 +1,63 @@
 import "server-only";
-import type { Filter } from "mongodb";
-import { col, type ProfileDoc } from "@/lib/db/schema";
+import { one, rows } from "@/lib/db/client";
+import { PUBLIC_PROFILE_COLUMNS } from "@/lib/db/schema";
 import { isRole, type Role } from "@/lib/roles";
 import type { EmployeeRow, ManagerHistory, MembershipHistory, Option } from "./types";
-import {
-  PUBLIC_PROFILE, escapeRegex, isAdmin, isUuid, iso, restrictIds, viewer, visibleProfileIds,
-  type SafeProfile, type Viewer,
-} from "./scope";
+import { idsParam, isAdmin, isUuid, iso, likeEscape, viewer, visibleProfileIds } from "./scope";
 
 export type EmployeeFilters = { q?: string; role?: string; status?: string; team?: string };
 
-/** Adds current team and reporting manager to each profile. */
-async function toRows({ db }: Viewer, profiles: SafeProfile[]): Promise<EmployeeRow[]> {
-  const ids = profiles.map((p) => p._id);
-  const [memberships, assignments] = await Promise.all([
-    col.memberships(db).find({ profile_id: { $in: ids }, active: true }).toArray(),
-    col.assignments(db).find({ telecaller_id: { $in: ids }, active: true }).toArray(),
-  ]);
-  const [teams, managers] = await Promise.all([
-    col.teams(db).find({ _id: { $in: memberships.map((m) => m.team_id) } }, { projection: { name: 1 } }).toArray(),
-    col.profiles(db).find({ _id: { $in: assignments.map((a) => a.manager_id) } }, { projection: { full_name: 1 } }).toArray(),
-  ]);
-  const teamOf = new Map(memberships.map((m) => [m.profile_id, m.team_id]));
-  const teamName = new Map(teams.map((t) => [t._id, t.name]));
-  const mgrOf = new Map(assignments.map((a) => [a.telecaller_id, a.manager_id]));
-  const mgrName = new Map(managers.map((m) => [m._id, m.full_name]));
+type DbEmployee = {
+  id: string; full_name: string; mobile: string; role: Role; is_active: boolean;
+  last_login_at: Date | null; created_at: Date; updated_at: Date;
+  team_id: string | null; team_name: string | null; manager_id: string | null; manager_name: string | null;
+};
 
-  return profiles.map((p) => {
-    const teamId = teamOf.get(p._id) ?? null;
-    const managerId = mgrOf.get(p._id) ?? null;
-    return {
-      id: p._id,
-      full_name: p.full_name,
-      mobile: p.mobile,
-      role: p.role,
-      is_active: p.is_active,
-      last_login_at: iso(p.last_login_at),
-      created_at: p.created_at.toISOString(),
-      updated_at: p.updated_at.toISOString(),
-      team_id: teamId,
-      team_name: teamId ? (teamName.get(teamId) ?? null) : null,
-      manager_id: managerId,
-      manager_name: managerId ? (mgrName.get(managerId) ?? null) : null,
-    };
-  });
-}
+// Profile + current team + current reporting manager
+const EMPLOYEE_SELECT = `
+  select ${PUBLIC_PROFILE_COLUMNS},
+         m.team_id, t.name as team_name, a.manager_id, mp.full_name as manager_name
+    from profiles p
+    left join team_memberships m on m.profile_id = p.id and m.ended_at is null
+    left join teams t on t.id = m.team_id
+    left join manager_assignments a on a.telecaller_id = p.id and a.ended_at is null
+    left join profiles mp on mp.id = a.manager_id`;
+
+const toRow = (r: DbEmployee): EmployeeRow => ({
+  ...r,
+  last_login_at: iso(r.last_login_at),
+  created_at: r.created_at.toISOString(),
+  updated_at: r.updated_at.toISOString(),
+});
 
 /** Employees the signed-in user may see, filtered and sorted by name. */
 export async function listEmployees(filters: EmployeeFilters = {}): Promise<EmployeeRow[]> {
   const v = await viewer();
   if (!v) return [];
-  const filter: Filter<ProfileDoc> = {};
+  const q = filters.q?.trim() || null;
+  const digits = q ? q.replace(/\D/g, "") : "";
+  const team = filters.team || null;
 
-  const q = filters.q?.trim();
-  if (q) {
-    const digits = q.replace(/\D/g, "");
-    const byName = { full_name: { $regex: escapeRegex(q), $options: "i" } };
-    filter.$or = digits.length >= 3 ? [byName, { mobile: { $regex: escapeRegex(digits) } }] : [byName];
-  }
-  if (filters.role && isRole(filters.role)) filter.role = filters.role;
-  if (filters.status === "active") filter.is_active = true;
-  if (filters.status === "inactive") filter.is_active = false;
-
-  let ids = await visibleProfileIds(v);
-  if (filters.team) {
-    const inTeam = filters.team === "none" ? null : filters.team;
-    const members = await col.memberships(v.db).find({ active: true }, { projection: { profile_id: 1, team_id: 1 } }).toArray();
-    const teamMembers = new Set(members.filter((m) => inTeam === null || m.team_id === inTeam).map((m) => m.profile_id));
-    if (inTeam === null) {
-      filter._id = { $nin: [...teamMembers] };
-    } else {
-      ids = ids === "all" ? [...teamMembers] : ids.filter((id) => teamMembers.has(id));
-    }
-  }
-
-  const profiles = await col.profiles(v.db)
-    .find(restrictIds(filter, ids), { projection: PUBLIC_PROFILE, collation: { locale: "en" } })
-    .sort({ full_name: 1 })
-    .limit(500)
-    .toArray();
-  return toRows(v, profiles);
+  const r = await rows<DbEmployee>(
+    v.db,
+    `${EMPLOYEE_SELECT}
+     where ($1::uuid[] is null or p.id = any($1))
+       and ($2::text is null or p.full_name ilike $2 or ($3::text is not null and p.mobile like $3))
+       and ($4::text is null or p.role = $4)
+       and ($5::boolean is null or p.is_active = $5)
+       and ($6::text is null or ($6 = 'none' and m.team_id is null) or m.team_id::text = $6)
+     order by lower(p.full_name), p.id
+     limit 500`,
+    [
+      idsParam(await visibleProfileIds(v)),
+      q ? `%${likeEscape(q)}%` : null,
+      digits.length >= 3 ? `%${digits}%` : null,
+      filters.role && isRole(filters.role) ? filters.role : null,
+      filters.status === "active" ? true : filters.status === "inactive" ? false : null,
+      team,
+    ],
+  );
+  return r.map(toRow);
 }
 
 export async function getEmployee(id: string): Promise<EmployeeRow | null> {
@@ -87,66 +65,73 @@ export async function getEmployee(id: string): Promise<EmployeeRow | null> {
   if (!v || !isUuid(id)) return null;
   const ids = await visibleProfileIds(v);
   if (ids !== "all" && !ids.includes(id)) return null;
-  const p = await col.profiles(v.db).findOne({ _id: id }, { projection: PUBLIC_PROFILE });
-  return p ? (await toRows(v, [p]))[0]! : null;
+  const r = await one<DbEmployee>(v.db, `${EMPLOYEE_SELECT} where p.id = $1`, [id]);
+  return r ? toRow(r) : null;
 }
 
 /** Active employees of a role, for Admin dropdowns. */
 export async function listActiveByRole(role: Role): Promise<Option[]> {
   const v = await viewer();
   if (!v || !isAdmin(v)) return [];
-  const rows = await col.profiles(v.db)
-    .find({ role, is_active: true }, { projection: { full_name: 1 }, collation: { locale: "en" } })
-    .sort({ full_name: 1 })
-    .toArray();
-  return rows.map((p) => ({ id: p._id, label: p.full_name }));
+  const r = await rows<{ id: string; full_name: string }>(
+    v.db, "select id, full_name from profiles where role = $1 and is_active order by lower(full_name)", [role],
+  );
+  return r.map((p) => ({ id: p.id, label: p.full_name }));
 }
 
 export async function getMembershipHistory(profileId: string): Promise<MembershipHistory[]> {
   const v = await viewer();
-  if (!v || (!isAdmin(v) && v.me.id !== profileId)) return [];
-  const rows = await col.memberships(v.db).find({ profile_id: profileId }).sort({ started_at: -1 }).toArray();
-  const teams = await col.teams(v.db).find({ _id: { $in: rows.map((r) => r.team_id) } }, { projection: { name: 1 } }).toArray();
-  const name = new Map(teams.map((t) => [t._id, t.name]));
-  return rows.map((r) => ({
-    id: r._id, team_id: r.team_id, team_name: name.get(r.team_id) ?? "Unknown team",
-    started_at: r.started_at.toISOString(), ended_at: iso(r.ended_at),
-  }));
+  if (!v || !isUuid(profileId) || (!isAdmin(v) && v.me.id !== profileId)) return [];
+  const r = await rows<{ id: string; team_id: string; team_name: string; started_at: Date; ended_at: Date | null }>(
+    v.db,
+    `select m.id, m.team_id, t.name as team_name, m.started_at, m.ended_at
+       from team_memberships m join teams t on t.id = m.team_id
+      where m.profile_id = $1 order by m.started_at desc`,
+    [profileId],
+  );
+  return r.map((x) => ({ ...x, started_at: x.started_at.toISOString(), ended_at: iso(x.ended_at) }));
 }
 
 export async function getManagerHistory(telecallerId: string): Promise<ManagerHistory[]> {
   const v = await viewer();
-  if (!v || (!isAdmin(v) && v.me.id !== telecallerId)) return [];
-  const rows = await col.assignments(v.db).find({ telecaller_id: telecallerId }).sort({ started_at: -1 }).toArray();
-  const mgrs = await col.profiles(v.db).find({ _id: { $in: rows.map((r) => r.manager_id) } }, { projection: { full_name: 1 } }).toArray();
-  const name = new Map(mgrs.map((m) => [m._id, m.full_name]));
-  return rows.map((r) => ({
-    id: r._id, manager_id: r.manager_id, manager_name: name.get(r.manager_id) ?? "Former manager",
-    started_at: r.started_at.toISOString(), ended_at: iso(r.ended_at),
-  }));
+  if (!v || !isUuid(telecallerId) || (!isAdmin(v) && v.me.id !== telecallerId)) return [];
+  const r = await rows<{ id: string; manager_id: string; manager_name: string; started_at: Date; ended_at: Date | null }>(
+    v.db,
+    `select a.id, a.manager_id, p.full_name as manager_name, a.started_at, a.ended_at
+       from manager_assignments a join profiles p on p.id = a.manager_id
+      where a.telecaller_id = $1 order by a.started_at desc`,
+    [telecallerId],
+  );
+  return r.map((x) => ({ ...x, started_at: x.started_at.toISOString(), ended_at: iso(x.ended_at) }));
 }
 
 /** A telecaller's own reporting manager: name and mobile only. */
 export async function getMyManager(): Promise<{ id: string; full_name: string; mobile: string; since: string } | null> {
   const v = await viewer();
   if (!v || !v.me.is_active) return null;
-  const a = await col.assignments(v.db).findOne({ telecaller_id: v.me.id, active: true });
-  if (!a) return null;
-  const m = await col.profiles(v.db).findOne({ _id: a.manager_id }, { projection: { full_name: 1, mobile: 1 } });
-  return m ? { id: m._id, full_name: m.full_name, mobile: m.mobile, since: a.started_at.toISOString() } : null;
+  const r = await one<{ id: string; full_name: string; mobile: string; since: Date }>(
+    v.db,
+    `select p.id, p.full_name, p.mobile, a.started_at as since
+       from manager_assignments a join profiles p on p.id = a.manager_id
+      where a.telecaller_id = $1 and a.ended_at is null`,
+    [v.me.id],
+  );
+  return r ? { ...r, since: r.since.toISOString() } : null;
 }
 
 export async function countEmployees() {
   const v = await viewer();
   const empty = { total: 0, active: 0, inactive: 0, admin: 0, sales_manager: 0, telecaller: 0 };
   if (!v || !isAdmin(v)) return empty;
-  const rows = await col.profiles(v.db).find({}, { projection: { role: 1, is_active: 1 } }).toArray();
-  return {
-    total: rows.length,
-    active: rows.filter((r) => r.is_active).length,
-    inactive: rows.filter((r) => !r.is_active).length,
-    admin: rows.filter((r) => r.role === "admin" && r.is_active).length,
-    sales_manager: rows.filter((r) => r.role === "sales_manager" && r.is_active).length,
-    telecaller: rows.filter((r) => r.role === "telecaller" && r.is_active).length,
-  };
+  const r = await one<typeof empty>(
+    v.db,
+    `select count(*)::int as total,
+            count(*) filter (where is_active)::int as active,
+            count(*) filter (where not is_active)::int as inactive,
+            count(*) filter (where is_active and role = 'admin')::int as admin,
+            count(*) filter (where is_active and role = 'sales_manager')::int as sales_manager,
+            count(*) filter (where is_active and role = 'telecaller')::int as telecaller
+       from profiles`,
+  );
+  return r ?? empty;
 }

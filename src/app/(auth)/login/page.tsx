@@ -11,7 +11,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   if (!isDbConfigured()) {
     return (
       <div role="alert" className="rounded-xl bg-warn-50 px-4 py-3 text-sm text-warn">
-        Sign-in is not available yet: this site is not connected to its database yet. Add MONGODB_URI in
+        Sign-in is not available yet: this site is not connected to its database yet. Add DATABASE_URL in
         the server&apos;s environment settings and redeploy.
       </div>
     );

@@ -1,9 +1,8 @@
 "use server";
 
-import { randomUUID } from "node:crypto";
 import { redirect } from "next/navigation";
-import { getDb } from "@/lib/db/client";
-import { col } from "@/lib/db/schema";
+import { getDb, one, withTransaction } from "@/lib/db/client";
+import type { ProfileRow } from "@/lib/db/schema";
 import { DUMMY_HASH, hashPassword, verifyPassword } from "@/lib/auth/password";
 import { endSession, requireProfile, startSession } from "@/lib/auth/session";
 import { changePasswordSchema, fieldErrors, loginSchema } from "@/lib/validation";
@@ -24,7 +23,7 @@ export async function login(_prev: ActionState, formData: FormData): Promise<Act
   if (!parsed.success) return { ok: false, fieldErrors: fieldErrors(parsed.error) };
 
   const db = await getDb();
-  const user = await col.profiles(db).findOne({ mobile: parsed.data.mobile });
+  const user = await one<ProfileRow>(db, "select * from profiles where mobile = $1", [parsed.data.mobile]);
 
   // Always run the hash, so an unknown number takes as long as a wrong password
   const valid = await verifyPassword(parsed.data.password, user?.password_hash ?? DUMMY_HASH);
@@ -34,17 +33,20 @@ export async function login(_prev: ActionState, formData: FormData): Promise<Act
     return { ok: false, message: `Too many failed attempts. Try again after ${LOCK_MINUTES} minutes, or ask your Admin to reset your password.` };
   }
   if (!valid) {
-    const failures = (user.failed_logins ?? 0) + 1;
-    await col.profiles(db).updateOne(
-      { _id: user._id },
-      { $set: { failed_logins: failures >= MAX_FAILURES ? 0 : failures, locked_until: failures >= MAX_FAILURES ? new Date(Date.now() + LOCK_MINUTES * 60_000) : null } },
+    // Counted atomically, so parallel guesses cannot skip the lock
+    await db.query(
+      `update profiles
+          set failed_logins = case when failed_logins + 1 >= $2 then 0 else failed_logins + 1 end,
+              locked_until  = case when failed_logins + 1 >= $2 then now() + make_interval(mins => $3) else locked_until end
+        where id = $1`,
+      [user.id, MAX_FAILURES, LOCK_MINUTES],
     );
     return { ok: false, message: INVALID_LOGIN };
   }
   if (!user.is_active) return { ok: false, message: "This account is deactivated. Contact your Admin." };
 
-  await col.profiles(db).updateOne({ _id: user._id }, { $set: { failed_logins: 0, locked_until: null, last_login_at: new Date() } });
-  await startSession(user._id);
+  await db.query("update profiles set failed_logins = 0, locked_until = null, last_login_at = now() where id = $1", [user.id]);
+  await startSession(user.id);
   redirect(ROLE_HOME[user.role]);
 }
 
@@ -63,13 +65,17 @@ export async function changePassword(_prev: ActionState, formData: FormData): Pr
   if (!parsed.success) return { ok: false, fieldErrors: fieldErrors(parsed.error) };
 
   const db = await getDb();
-  const user = await col.profiles(db).findOne({ _id: me.id });
+  const user = await one<ProfileRow>(db, "select * from profiles where id = $1", [me.id]);
   if (!user || !(await verifyPassword(parsed.data.current, user.password_hash))) {
     return { ok: false, fieldErrors: { current: "Current password is incorrect." } };
   }
-  await col.profiles(db).updateOne({ _id: me.id }, { $set: { password_hash: await hashPassword(parsed.data.password), updated_at: new Date() } });
-  await col.audit(db).insertOne({
-    _id: randomUUID(), actor_id: me.id, action: "employee.password_changed", entity_type: "profile", entity_id: me.id, details: {}, created_at: new Date(),
+  const hash = await hashPassword(parsed.data.password);
+  await withTransaction(async (c) => {
+    await c.query("update profiles set password_hash = $2, updated_at = now() where id = $1", [me.id, hash]);
+    await c.query(
+      "insert into audit_logs (actor_id, action, entity_type, entity_id) values ($1, 'employee.password_changed', 'profile', $1)",
+      [me.id],
+    );
   });
   return { ok: true, message: "Password changed." };
 }

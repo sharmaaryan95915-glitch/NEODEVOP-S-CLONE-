@@ -1,30 +1,26 @@
 import "server-only";
-import { col } from "@/lib/db/schema";
+import { rows } from "@/lib/db/client";
 import type { AuditEntry } from "./types";
-import { isAdmin, viewer } from "./scope";
+import { isAdmin, isUuid, viewer } from "./scope";
 
-/** Admin-only. Audit entries are append-only: nothing in the app updates or deletes them. */
+/** Admin-only. Audit entries are append-only (the database refuses updates and deletes). */
 export async function listAuditLogs(opts: { entityId?: string; limit?: number } = {}): Promise<AuditEntry[]> {
   const v = await viewer();
   if (!v || !isAdmin(v)) return [];
-  const rows = await col.audit(v.db)
-    .find(opts.entityId ? { entity_id: opts.entityId } : {})
-    .sort({ created_at: -1 })
-    .limit(opts.limit ?? 50)
-    .toArray();
-  const actors = await col.profiles(v.db)
-    .find({ _id: { $in: rows.map((r) => r.actor_id).filter((x): x is string => Boolean(x)) } }, { projection: { full_name: 1 } })
-    .toArray();
-  const name = new Map(actors.map((a) => [a._id, a.full_name]));
-  return rows.map((r) => ({
-    id: r._id,
-    action: r.action,
-    entity_type: r.entity_type,
-    entity_id: r.entity_id,
-    details: r.details ?? {},
-    created_at: r.created_at.toISOString(),
-    actor_name: r.actor_id ? (name.get(r.actor_id) ?? null) : null,
-  }));
+  const entityId = opts.entityId && isUuid(opts.entityId) ? opts.entityId : null;
+  if (opts.entityId && !entityId) return [];
+  const r = await rows<{
+    id: string; action: string; entity_type: string; entity_id: string | null;
+    details: Record<string, unknown> | null; created_at: Date; actor_name: string | null;
+  }>(
+    v.db,
+    `select l.id, l.action, l.entity_type, l.entity_id, l.details, l.created_at, p.full_name as actor_name
+       from audit_logs l left join profiles p on p.id = l.actor_id
+      where ($1::uuid is null or l.entity_id = $1)
+      order by l.created_at desc limit $2`,
+    [entityId, Math.min(opts.limit ?? 50, 500)],
+  );
+  return r.map((x) => ({ ...x, details: x.details ?? {}, created_at: x.created_at.toISOString() }));
 }
 
 const ACTION_LABEL: Record<string, string> = {

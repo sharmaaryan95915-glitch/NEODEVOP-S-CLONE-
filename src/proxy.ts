@@ -9,7 +9,7 @@ export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const isPublic = PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 
-  if (!process.env.MONGODB_URI) {
+  if (!process.env.DATABASE_URL) {
     return isPublic ? NextResponse.next() : NextResponse.redirect(new URL("/login", request.url));
   }
   if (!isPublic && !request.cookies.get(SESSION_COOKIE)?.value) {

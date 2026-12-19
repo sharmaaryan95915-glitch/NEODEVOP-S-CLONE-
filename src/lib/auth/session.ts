@@ -3,8 +3,7 @@ import { cache } from "react";
 import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { getDb } from "@/lib/db/client";
-import { col } from "@/lib/db/schema";
+import { getDb, one } from "@/lib/db/client";
 import { isDbConfigured } from "@/lib/env";
 import { ROLE_HOME, type Role } from "@/lib/roles";
 
@@ -26,10 +25,10 @@ const hashToken = (token: string) => createHash("sha256").update(token).digest("
 /** Starts a session: random token in an HttpOnly cookie, only its hash in the database. */
 export async function startSession(userId: string): Promise<void> {
   const token = randomBytes(32).toString("base64url");
-  const now = new Date();
-  const expires = new Date(now.getTime() + SESSION_DAYS * 86_400_000);
+  const expires = new Date(Date.now() + SESSION_DAYS * 86_400_000);
   const db = await getDb();
-  await col.sessions(db).insertOne({ _id: hashToken(token), user_id: userId, created_at: now, expires_at: expires });
+  await db.query("delete from sessions where expires_at < now()");
+  await db.query("insert into sessions (token_hash, profile_id, expires_at) values ($1, $2, $3)", [hashToken(token), userId, expires]);
   (await cookies()).set(SESSION_COOKIE, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
@@ -44,35 +43,30 @@ export async function endSession(): Promise<void> {
   const token = store.get(SESSION_COOKIE)?.value;
   if (token) {
     const db = await getDb();
-    await col.sessions(db).deleteOne({ _id: hashToken(token) });
+    await db.query("delete from sessions where token_hash = $1", [hashToken(token)]);
   }
   store.delete(SESSION_COOKIE);
-}
-
-/** Signs a user out everywhere (used on deactivation and password reset). */
-export async function endAllSessionsFor(userId: string): Promise<void> {
-  const db = await getDb();
-  await col.sessions(db).deleteMany({ user_id: userId });
 }
 
 /** The signed-in employee, or null. Cached for the duration of one request. */
 export const getCurrentProfile = cache(async (): Promise<CurrentProfile | null> => {
   if (!isDbConfigured()) return null;
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
-  if (!token) return null;
+  if (!token || token.length > 100) return null;
 
   const db = await getDb();
-  const session = await col.sessions(db).findOne({ _id: hashToken(token), expires_at: { $gt: new Date() } });
-  if (!session) return null;
-
-  const p = await col.profiles(db).findOne({ _id: session.user_id });
+  const p = await one<{
+    id: string; full_name: string; mobile: string; role: Role; is_active: boolean; last_login_at: Date | null; created_at: Date;
+  }>(
+    db,
+    `select p.id, p.full_name, p.mobile, p.role, p.is_active, p.last_login_at, p.created_at
+       from sessions s join profiles p on p.id = s.profile_id
+      where s.token_hash = $1 and s.expires_at > now()`,
+    [hashToken(token)],
+  );
   if (!p) return null;
   return {
-    id: p._id,
-    full_name: p.full_name,
-    mobile: p.mobile,
-    role: p.role,
-    is_active: p.is_active,
+    ...p,
     last_login_at: p.last_login_at?.toISOString() ?? null,
     created_at: p.created_at.toISOString(),
   };

@@ -23,13 +23,14 @@ export function toActionError(e: unknown, fallback = "Something went wrong. Try 
   if (e instanceof AppError) {
     return e.field ? { ok: false, fieldErrors: { [e.field]: e.message } } : { ok: false, message: e.message };
   }
-  const err = e as { code?: number; message?: string };
-  if (err?.code === 11000) {
-    for (const [index, [msg, field]] of Object.entries(DUPLICATE)) {
-      if (err.message?.includes(index)) {
-        return field ? { ok: false, fieldErrors: { [field]: msg } } : { ok: false, message: msg };
-      }
-    }
+  const err = e as { code?: string; constraint?: string; message?: string };
+  if (err?.code === "23505" && err.constraint && DUPLICATE[err.constraint]) {
+    const [msg, field] = DUPLICATE[err.constraint]!;
+    return field ? { ok: false, fieldErrors: { [field]: msg } } : { ok: false, message: msg };
+  }
+  // Business rules raised by database triggers carry a readable message
+  if (err?.code === "23514" && err.message && !err.message.includes("violates check constraint")) {
+    return { ok: false, message: `${err.message}.` };
   }
   console.error(e);
   return { ok: false, message: fallback };

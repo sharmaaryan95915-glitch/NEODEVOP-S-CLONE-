@@ -1,13 +1,12 @@
-/** True once the MongoDB connection string is set. */
+/** True once the PostgreSQL connection string is set. */
 export function isDbConfigured(): boolean {
-  return Boolean(process.env.MONGODB_URI);
+  return Boolean(process.env.DATABASE_URL);
 }
 
 export const serverEnv = {
-  mongoUri: () => {
-    const v = process.env.MONGODB_URI;
-    if (!v) throw new Error("Missing environment variable MONGODB_URI. Copy .env.example to .env.local and fill it in.");
+  databaseUrl: () => {
+    const v = process.env.DATABASE_URL;
+    if (!v) throw new Error("Missing environment variable DATABASE_URL. Copy .env.example to .env.local and fill it in.");
     return v;
   },
-  mongoDbName: () => process.env.MONGODB_DB || "payandserve_ldp",
 };
