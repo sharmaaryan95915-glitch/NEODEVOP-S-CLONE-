@@ -12,22 +12,34 @@ type Cache = { pool?: Pool; ready?: Promise<Pool> };
 const g = globalThis as unknown as { __ldpPg?: Cache };
 const cache: Cache = (g.__ldpPg ??= {});
 
-function needsSsl(url: string) {
-  // Render's internal URL (host without a domain) and localhost need no TLS; external hosts do.
-  const host = new URL(url).hostname;
-  return host.includes(".") && host !== "127.0.0.1" && !host.endsWith(".local");
+/**
+ * Connection settings for any Postgres host: local, Render (internal or external) or Neon.
+ * - TLS is used for every host with a domain name; Neon's certificates are verified.
+ * - A Neon "-pooler" address is switched to the direct one, because the app sets
+ *   search_path at connect time and the pooler does not keep session settings.
+ * - sslmode / channel_binding in the URL are dropped so the ssl setting here applies.
+ */
+export function connectionConfig(raw: string) {
+  const u = new URL(raw);
+  if (u.hostname.endsWith(".neon.tech")) u.hostname = u.hostname.replace("-pooler.", ".");
+  u.searchParams.delete("sslmode");
+  u.searchParams.delete("channel_binding");
+  const host = u.hostname;
+  const tls = host.includes(".") && host !== "127.0.0.1" && !host.endsWith(".local");
+  return {
+    connectionString: u.toString(),
+    ssl: tls ? { rejectUnauthorized: host.endsWith(".neon.tech") } : undefined,
+  };
 }
 
 /** Shared pool, reused across requests (and hot reloads in dev). Creates the schema on first use. */
 export function getDb(): Promise<Pool> {
   if (!cache.ready) {
-    const url = serverEnv.databaseUrl();
     const pool = new Pool({
-      connectionString: url,
+      ...connectionConfig(serverEnv.databaseUrl()),
       max: 5,
       connectionTimeoutMillis: 10_000,
       idleTimeoutMillis: 30_000,
-      ssl: needsSsl(url) ? { rejectUnauthorized: false } : undefined,
       options: "-c search_path=ldp_crm",
     });
     pool.on("error", (e) => console.error("postgres pool error", e));

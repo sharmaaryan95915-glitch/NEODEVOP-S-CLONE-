@@ -42,11 +42,15 @@ npm run dev
 
 `npm run test:e2e` drives the app in a real browser (Playwright) against an empty `ldp_crm` schema and an Admin created as above. It covers all Phase 1 criteria plus server-side and database-level security checks. Also run `npm run lint`, `npm run typecheck` and `npm run build`.
 
-## Deploying on Render
+## Deploying on Render (database on Neon)
 
-`render.yaml` describes the web service and the `payandserve-db` Postgres database, and wires `DATABASE_URL` from the database to the service. For the first Admin, set `BOOTSTRAP_ADMIN_NAME`, `BOOTSTRAP_ADMIN_MOBILE` and `BOOTSTRAP_ADMIN_PASSWORD` on the service, sign in, change the password, then delete those three variables.
+The app runs on Render; the database is a free Neon Postgres (it does not expire, unlike Render's free Postgres).
 
-Render's free Postgres expires 30 days after it is created. Upgrade it to a paid plan in the Render dashboard before then to keep the data.
+1. Create a Neon project in the Singapore region and copy its connection string. Either the pooled or the direct string works: the app switches to the direct address itself.
+2. In Render, set `DATABASE_URL` on the `payandserve-ldp-crm` service to that string. Tables are created on first connection.
+3. For the first Admin, set `BOOTSTRAP_ADMIN_NAME`, `BOOTSTRAP_ADMIN_MOBILE` and `BOOTSTRAP_ADMIN_PASSWORD` on the service, sign in, change the password, then delete those three variables.
+
+Any Postgres 14+ works the same way: only `DATABASE_URL` changes.
 
 ## Project layout
 

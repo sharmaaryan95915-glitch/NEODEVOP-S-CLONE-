@@ -46,10 +46,15 @@ const salt = randomBytes(16);
 const hash = await scrypt(password, salt, 64, { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
 const passwordHash = `scrypt$${salt.toString("base64")}$${hash.toString("base64")}`;
 
-const host = new URL(url).hostname;
+// Same rules as src/lib/db/client.ts: TLS for real hosts, Neon direct (not pooler) address
+const u = new URL(url);
+if (u.hostname.endsWith(".neon.tech")) u.hostname = u.hostname.replace("-pooler.", ".");
+u.searchParams.delete("sslmode");
+u.searchParams.delete("channel_binding");
+const host = u.hostname;
 const client = new pg.Client({
-  connectionString: url,
-  ssl: host.includes(".") && host !== "127.0.0.1" ? { rejectUnauthorized: false } : undefined,
+  connectionString: u.toString(),
+  ssl: host.includes(".") && host !== "127.0.0.1" ? { rejectUnauthorized: host.endsWith(".neon.tech") } : undefined,
 });
 try {
   await client.connect();
