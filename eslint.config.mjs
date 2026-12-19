@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Superseded Supabase code, kept until it is deleted
+    "src/lib/supabase/**",
+    "supabase/**",
   ]),
 ]);
 

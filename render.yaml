@@ -10,11 +10,7 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
-      - key: NEXT_PUBLIC_SUPABASE_URL
+      - key: MONGODB_URI
         sync: false
-      - key: NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
-        sync: false
-      - key: SUPABASE_SECRET_KEY
-        sync: false
-      - key: AUTH_EMAIL_DOMAIN
-        value: staff.payandserve.internal
+      - key: MONGODB_DB
+        value: payandserve_ldp

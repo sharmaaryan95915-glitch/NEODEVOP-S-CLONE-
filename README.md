@@ -9,85 +9,65 @@ Centralised web CRM for managing Pay&Serve LDP partner acquisition.
 | **Sales Manager** | See their profile, the teams they lead and the Telecallers who report to them. Nothing else. |
 | **Telecaller** | See their profile, reporting manager and team. Nothing else. |
 
-Stack: Next.js 16 (App Router, server actions) · TypeScript · Tailwind CSS v4 · Supabase (Auth + PostgreSQL with Row Level Security).
+Stack: Next.js 16 (App Router, server actions) · TypeScript · Tailwind CSS v4 · MongoDB (Atlas in production).
 
 ## How security works
 
-Permissions are enforced in three layers; the UI hiding things is never the only check.
-
-1. **Database (the real boundary).** Every table has Row Level Security. Signed-in users get read-only access, filtered per role. There are no insert/update/delete grants for API users at all: every change goes through a `SECURITY DEFINER` function (`admin_*`) that verifies the caller is an active Admin, validates the change, and writes an `audit_logs` row in the same transaction. Audit logs cannot be edited or deleted. Deactivated users lose all access immediately.
-2. **Server.** Every page and server action re-checks the session and role (`requireRole`). Input is validated with zod.
-3. **Edge.** `src/proxy.ts` refreshes the session and sends signed-out visitors to `/login`.
-
-Other rules: no public sign-up (disabled in Supabase), passwords live only in Supabase Auth (hashed), an Admin cannot change their own role or deactivate themselves, the last active Admin cannot be removed, and a Sales Manager who still leads a team or has reports cannot be demoted or deactivated.
-
-**Login IDs.** Employees sign in with their 10-digit mobile number. Supabase Auth stores this as an internal address (`m<mobile>@AUTH_EMAIL_DOMAIN`) that never receives mail, so no SMS provider is needed. Don't change `AUTH_EMAIL_DOMAIN` after go-live.
-
-**Forgotten passwords.** An Admin sets a new temporary password from the employee's page; the employee then changes it under *My profile*. (Self-service reset by SMS OTP needs an SMS provider and can be added later.)
+- **No public sign-up.** Only an Admin creates accounts. The very first Admin is created with `scripts/create-admin.mjs`.
+- **Passwords are never stored.** Only a salted scrypt hash is saved. Sign-in fails with the same message for an unknown number or a wrong password, and 5 wrong attempts lock the account for 15 minutes.
+- **Sessions** are random 256-bit tokens in an HttpOnly cookie. The database keeps only their SHA-256, and they expire after 7 days. Deactivating an employee or resetting their password ends all their sessions at once.
+- **Permissions are enforced on the server, not by hiding buttons.**
+  - Every page and server action loads the user from the database and checks their role and active status (`requireRole`).
+  - Every read goes through role-scoped functions in `src/lib/data/` (`scope.ts` decides which employees and teams a user may see).
+  - Every write goes through `src/lib/services/admin.ts`, which re-checks that the actor is an active Admin, runs in a MongoDB transaction and writes an audit-log entry.
+- **No role escalation.** Only Admins can change roles; an Admin cannot change their own role, and the last active Admin cannot be demoted or deactivated.
+- **History is kept.** Team memberships and reporting-manager assignments are closed (`ended_at`), never deleted. Unique partial indexes allow only one active team and one active manager per person.
 
 ## Database
 
-Migrations are in `supabase/migrations/`:
-
-| Table | Purpose |
-| --- | --- |
-| `profiles` | One row per employee, 1:1 with `auth.users`. Name, mobile (unique), role, active flag. |
-| `teams` | Team name (unique, case-insensitive), description, its Sales Manager. |
-| `team_memberships` | Which team each Telecaller is in. Transfers close the old row and open a new one, so history is kept. |
-| `manager_assignments` | Each Telecaller's reporting manager, with history. Joining a team sets it to the team's manager. |
-| `audit_logs` | Append-only log of every administrative action. |
-
-Views `employee_directory` and `team_overview` run with the caller's permissions (`security_invoker`), so RLS still applies.
+MongoDB collections: `profiles`, `teams`, `team_memberships`, `manager_assignments`, `audit_logs`, `sessions`. All ids are UUIDs. Indexes are created automatically on first connection (`src/lib/db/indexes.ts`). Transactions are used, so MongoDB must run as a replica set; Atlas always does.
 
 ## Local development
 
-Requires Node 20+ and Docker.
-
 ```bash
+docker run -d --name ldp-mongo -p 27017:27017 mongo:8 --replSet rs0 --bind_ip_all
+docker exec ldp-mongo mongosh --quiet --eval 'rs.initiate()'
+cp .env.example .env.local
 npm install
-npx supabase start          # local Postgres + Auth; prints the keys
-cp .env.example .env.local  # paste the URL, publishable key and secret key
-npm run create-admin -- "Your Name" 98XXXXXXXX
-npm run dev                 # http://localhost:3000
+ADMIN_PASSWORD=Admin12345 npm run create-admin -- "Your Name" 9876543210
+npm run dev
 ```
 
 ### Tests
 
-```bash
-npm run db:test             # 53 pgTAP tests: RLS and admin functions for every role
-npm run lint && npm run typecheck && npm run build
-node --env-file=.env.local tests/e2e/phase1.mjs   # browser test of all Phase 1 criteria (fresh DB + app running)
-```
+`npm run test:e2e` drives the app in a real browser (Playwright) against an empty database and an Admin created as above. It covers all Phase 1 criteria plus the server-side security checks. Also run `npm run lint`, `npm run typecheck` and `npm run build`.
 
-## Deploying
+## Deploying (Render + MongoDB Atlas)
 
-1. **Supabase project.** Create a project, then link and push the migrations:
-   ```bash
-   npx supabase link --project-ref <ref>
-   npx supabase db push
-   ```
-   In the dashboard, under **Authentication → Sign In / Providers**: turn **off** "Allow new users to sign up", keep Email enabled, turn **off** "Confirm email". Under **Rate Limits**, raise the sign-in limit if many employees sign in from the same office network.
-2. **First Admin.** With the production keys in your environment:
-   `node --env-file=.env.production scripts/create-admin.mjs "Full Name" 98XXXXXXXX`
-3. **Web app on Render.** `render.yaml` defines a Node web service. Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` and `AUTH_EMAIL_DOMAIN` in the Render dashboard. Add the Render URL to Supabase **Authentication → URL Configuration → Site URL**.
+1. In MongoDB Atlas, create a free M0 cluster and a database user. Under **Network Access**, allow `0.0.0.0/0` (Render's free plan has no fixed IP).
+2. Copy the connection string (`mongodb+srv://...`).
+3. In the Render dashboard, open the service, then **Environment**, and add `MONGODB_URI` with that string. Render redeploys.
+4. Create the first Admin from your computer: `MONGODB_URI="mongodb+srv://..." ADMIN_PASSWORD=... node scripts/create-admin.mjs "Your Name" 9876543210`.
+
+`render.yaml` describes the service (Node 22, Singapore, free plan, health check `/login`).
 
 ## Project layout
 
 ```
 src/
-  proxy.ts                    session refresh + signed-out redirect
+  proxy.ts                    signed-out redirect (cookie check only)
   app/(auth)/                 login, forgot password
   app/admin/                  Admin modules
   app/manager/, telecaller/   role dashboards
   app/account/                profile + change password (all roles)
   app/actions/                server actions (auth, employees, teams)
-  lib/auth/                   session helpers, mobile ↔ login ID
-  lib/data/                   reads (all through the user's RLS-scoped client)
-  lib/supabase/               clients: user (RLS) and admin (Auth admin only)
+  lib/auth/                   password hashing, sessions, mobile numbers
+  lib/db/                     MongoDB client, collection types, indexes
+  lib/data/                   role-scoped reads
+  lib/services/admin.ts       every Admin write: checked, transactional, audited
   components/                 UI kit, app shell, employee list
-supabase/migrations/          schema, RLS, admin functions
-supabase/tests/               pgTAP security tests
 scripts/create-admin.mjs      bootstrap the first Admin
+tests/e2e/phase1.mjs          browser end-to-end + security checks
 ```
 
 ## Phase 2 (not started)

@@ -1,8 +1,21 @@
-import type { NextRequest } from "next/server";
-import { updateSession } from "@/lib/supabase/proxy-session";
+import { NextResponse, type NextRequest } from "next/server";
 
-export async function proxy(request: NextRequest) {
-  return updateSession(request);
+// Cheap first gate only: it checks that a session cookie exists. Every page and
+// server action still validates the session against the database (requireRole).
+const PUBLIC_PATHS = ["/login", "/forgot-password"];
+const SESSION_COOKIE = "ldp_session";
+
+export function proxy(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+  const isPublic = PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+
+  if (!process.env.MONGODB_URI) {
+    return isPublic ? NextResponse.next() : NextResponse.redirect(new URL("/login", request.url));
+  }
+  if (!isPublic && !request.cookies.get(SESSION_COOKIE)?.value) {
+    return NextResponse.redirect(new URL("/login", request.url));
+  }
+  return NextResponse.next();
 }
 
 export const config = {

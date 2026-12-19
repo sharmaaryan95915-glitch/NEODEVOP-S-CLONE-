@@ -1,11 +1,11 @@
 // End-to-end check of the Phase 1 completion criteria, driven in a real browser.
-// Needs: local Supabase running with a fresh database, the app on BASE_URL, and
+// Needs: MongoDB (MONGODB_URI) with an empty database, the app on BASE_URL, and
 // an Admin created with:  ADMIN_PASSWORD=Admin12345 npm run create-admin -- "Priya Admin" 9876543210
 //
-//   node tests/e2e/phase1.mjs
+//   npm run test:e2e
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
-import { createClient } from "@supabase/supabase-js";
+import { MongoClient } from "mongodb";
 import { mkdirSync } from "node:fs";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
@@ -213,30 +213,50 @@ await check("mobile drawer menu opens and signs out", async () => {
   await tc.page.waitForURL(`${BASE}/login`);
 });
 
-console.log("\n10. Database security through the public API (as the Telecaller)");
-const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const anonKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-const domain = process.env.AUTH_EMAIL_DOMAIN || "staff.payandserve.internal";
-const api = createClient(url, anonKey, { auth: { persistSession: false } });
-await check("public sign-up is disabled", async () => {
-  const { error } = await createClient(url, anonKey, { auth: { persistSession: false } }).auth.signUp({ email: "intruder@example.com", password: "Intruder123" });
-  assert(error, "signup should fail");
+console.log("\n10. Server-side security (no reliance on hidden buttons)");
+const mongo = new MongoClient(process.env.MONGODB_URI);
+const db = mongo.db(process.env.MONGODB_DB || "payandserve_ldp");
+await check("there is no public sign-up page", async () => {
+  const s = await session();
+  for (const path of ["/signup", "/register"]) {
+    const res = await s.page.goto(`${BASE}${path}`);
+    assert(res.status() === 404 || s.page.url().includes("/login"), `${path} should not exist`);
+  }
+  await s.ctx.close();
 });
-await api.auth.signInWithPassword({ email: `m${TELE.mobile}@${domain}`, password: TELE.password });
-await check("telecaller API token reads only their own profile", async () => {
-  const { data } = await api.from("profiles").select("id");
-  assert(data.length === 1, `saw ${data.length} profiles`);
+await check("passwords are stored only as scrypt hashes", async () => {
+  const docs = await db.collection("profiles").find({}, { projection: { password_hash: 1 } }).toArray();
+  assert(docs.length >= 5, "expected the test accounts");
+  for (const d of docs) assert(d.password_hash.startsWith("scrypt$") && !d.password_hash.includes(TELE.password), "plain password found");
+  const sessions = await db.collection("sessions").find().toArray();
+  assert(sessions.every((x) => /^[0-9a-f]{64}$/.test(x._id)), "session tokens must be stored hashed");
 });
-await check("telecaller cannot promote themselves to Admin", async () => {
-  const { data: me } = await api.from("profiles").select("id").single();
-  const { error } = await api.from("profiles").update({ role: "admin" }).eq("id", me.id);
-  assert(error, "direct update must be refused");
-  const { error: rpcError } = await api.rpc("admin_update_employee", { p_id: me.id, p_full_name: "x y", p_mobile: TELE.mobile, p_role: "admin" });
-  assert(rpcError, "admin function must be refused");
+const tcApi = await session();
+await login(tcApi.page, TELE);
+await tcApi.page.waitForURL(`${BASE}/telecaller`);
+await check("Telecaller session is refused on every Admin and Manager page", async () => {
+  for (const path of ["/admin", "/admin/employees", "/admin/teams/new", "/admin/activity", "/manager"]) {
+    await tcApi.page.goto(`${BASE}${path}`);
+    assert(new URL(tcApi.page.url()).pathname === "/telecaller", `${path} was reachable`);
+  }
 });
-await check("telecaller cannot read the audit log", async () => {
-  const { data } = await api.from("audit_logs").select("id");
-  assert((data ?? []).length === 0, "audit log should be empty for telecaller");
+await check("a forged session cookie is rejected", async () => {
+  const s = await session();
+  await s.ctx.addCookies([{ name: "ldp_session", value: "f".repeat(43), url: BASE }]);
+  await s.page.goto(`${BASE}/admin`);
+  assert(s.page.url().includes("/login"), "forged cookie must not sign in");
+  await s.ctx.close();
+});
+await check("repeated wrong passwords lock the account", async () => {
+  const s = await session();
+  for (let i = 0; i < 5; i++) {
+    await login(s.page, { mobile: TELE2.mobile, password: `Wrong${i}pass1` });
+    await see(s.page, "incorrect");
+  }
+  await login(s.page, TELE2);
+  await see(s.page, "Too many failed attempts");
+  await db.collection("profiles").updateOne({ mobile: TELE2.mobile }, { $set: { locked_until: null, failed_logins: 0 } });
+  await s.ctx.close();
 });
 
 console.log("\nDeactivation & password reset");
@@ -254,9 +274,10 @@ await check("deactivated Telecaller cannot sign in", async () => {
   assert(s.page.url().includes("/login"), "should stay on login");
   await s.ctx.close();
 });
-await check("deactivated Telecaller's API token loses access", async () => {
-  const { data } = await api.from("teams").select("id");
-  assert((data ?? []).length === 0, "should see no teams");
+await check("deactivation signs the Telecaller out of an open session", async () => {
+  await tcApi.page.goto(`${BASE}/telecaller`);
+  assert(tcApi.page.url().includes("/login"), "open session should end");
+  await tcApi.ctx.close();
 });
 await check("Admin reactivates and resets the password; employee signs in with it", async () => {
   await admin.page.click('button:has-text("Activate account")');
@@ -296,5 +317,6 @@ await check("Admin mobile layout", async () => {
 });
 
 await browser.close();
+await mongo.close();
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

@@ -1,25 +1,36 @@
-type DbError = { code?: string; message?: string } | null | undefined;
+/** An error whose message is safe and useful to show to the user. */
+export class AppError extends Error {
+  constructor(
+    message: string,
+    readonly field?: string,
+  ) {
+    super(message);
+    this.name = "AppError";
+  }
+}
 
-const CONSTRAINT_MESSAGES: Record<string, string> = {
-  profiles_mobile_unique: "This mobile number is already registered to another employee.",
-  profiles_mobile_format: "Enter a valid 10-digit Indian mobile number.",
-  profiles_full_name_len: "Full name must be between 2 and 120 characters.",
-  teams_name_unique: "A team with this name already exists.",
-  teams_name_len: "Team name must be between 2 and 80 characters.",
-  teams_description_len: "Description can be at most 500 characters.",
+const DUPLICATE: Record<string, [string, string]> = {
+  profiles_mobile_unique: ["This mobile number is already registered.", "mobile"],
+  teams_name_unique: ["A team with this name already exists.", "name"],
+  one_active_membership: ["This person was just placed in another team. Refresh and try again.", ""],
+  one_active_manager: ["This reporting line was just changed. Refresh and try again.", ""],
 };
 
-/** Turns a database error into a message that is safe to show to the user. */
-export function friendlyDbError(error: DbError, fallback = "Something went wrong. Try again."): string {
-  if (!error) return fallback;
-  const msg = error.message ?? "";
-  for (const [constraint, text] of Object.entries(CONSTRAINT_MESSAGES)) {
-    if (msg.includes(constraint)) return text;
+type ErrorResult = { ok: false; message?: string; fieldErrors?: Record<string, string> };
+
+/** Turns any thrown error into an action result. Unknown errors are logged, not shown. */
+export function toActionError(e: unknown, fallback = "Something went wrong. Try again."): ErrorResult {
+  if (e instanceof AppError) {
+    return e.field ? { ok: false, fieldErrors: { [e.field]: e.message } } : { ok: false, message: e.message };
   }
-  // Messages raised by our own functions (check_violation, permission, not found)
-  if (["23514", "42501", "P0002", "23505"].includes(error.code ?? "") && msg && !msg.includes("violates")) {
-    return msg;
+  const err = e as { code?: number; message?: string };
+  if (err?.code === 11000) {
+    for (const [index, [msg, field]] of Object.entries(DUPLICATE)) {
+      if (err.message?.includes(index)) {
+        return field ? { ok: false, fieldErrors: { [field]: msg } } : { ok: false, message: msg };
+      }
+    }
   }
-  console.error("Database error:", error);
-  return fallback;
+  console.error(e);
+  return { ok: false, message: fallback };
 }
