@@ -3,7 +3,7 @@ import type { Role } from "@/lib/roles";
 import { ROLE_LABEL } from "@/lib/roles";
 import { cn } from "./cn";
 
-type Tone = "blue" | "cyan" | "ink" | "green" | "grey" | "red";
+type Tone = "blue" | "cyan" | "ink" | "green" | "grey" | "red" | "amber";
 const tones: Record<Tone, string> = {
   blue: "bg-pay-50 text-pay-dark",
   cyan: "bg-serve-50 text-[#0b7894]",
@@ -11,7 +11,10 @@ const tones: Record<Tone, string> = {
   green: "bg-ok-50 text-ok",
   grey: "bg-mist text-slate",
   red: "bg-danger-50 text-danger",
+  amber: "bg-warn-50 text-warn",
 };
+
+export type BadgeTone = Tone;
 
 export function Badge({ tone = "grey", children, className }: { tone?: Tone; children: ReactNode; className?: string }) {
   return (

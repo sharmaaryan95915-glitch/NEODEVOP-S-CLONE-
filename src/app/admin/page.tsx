@@ -9,12 +9,14 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { LinkButton } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { formatDateTime } from "@/lib/format";
+import { customerStats } from "@/lib/data/customers";
+import { CustomerSummary } from "@/components/customers/customer-summary";
 
 export const metadata: Metadata = { title: "Admin dashboard" };
 
 export default async function AdminDashboard() {
   const me = await requireRole("admin");
-  const [counts, teams, activity] = await Promise.all([countEmployees(), listTeams(), listAuditLogs({ limit: 8 })]);
+  const [counts, teams, activity, stats] = await Promise.all([countEmployees(), listTeams(), listAuditLogs({ limit: 8 }), customerStats()]);
   const activeTeams = teams.filter((t) => t.is_active);
   const unassigned = activeTeams.filter((t) => !t.manager_id).length;
 
@@ -37,6 +39,10 @@ export default async function AdminDashboard() {
         <Stat label="Telecallers" value={counts.telecaller} sub="Active" href="/admin/employees?role=telecaller" />
         <Stat label="Teams" value={activeTeams.length} sub={unassigned ? `${unassigned} without a manager` : "All have a manager"} href="/admin/teams" warn={unassigned > 0} />
       </section>
+
+      <div className="mb-6">
+        <CustomerSummary stats={stats} title="Customers" showPeople />
+      </div>
 
       <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
         <Card>

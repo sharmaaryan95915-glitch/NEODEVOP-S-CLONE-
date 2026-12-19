@@ -36,6 +36,9 @@ const ACTION_LABEL: Record<string, string> = {
   "team.member_added": "Added to team",
   "team.member_transferred": "Transferred team",
   "team.member_removed": "Removed from team",
+  "customer.created": "Added customer",
+  "customer.updated": "Edited customer",
+  "customer.reassigned": "Reassigned customer",
 };
 
 export function auditActionLabel(action: string) {

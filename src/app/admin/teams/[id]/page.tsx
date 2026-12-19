@@ -15,6 +15,7 @@ import { formatMobile } from "@/lib/auth/identity";
 import { formatDate } from "@/lib/format";
 import { TeamForm } from "../team-form";
 import { AddMembersButton, RemoveMemberButton } from "./members";
+import { TeamManagerCard } from "./manager-card";
 
 export const metadata: Metadata = { title: "Team" };
 
@@ -42,6 +43,10 @@ export default async function TeamPage({ params, searchParams }: { params: Promi
         actions={!team.is_active && <Badge tone="red">Inactive team</Badge>}
       />
       {created && <div className="mb-6"><Notice tone="success">Team created. Add Telecallers below.</Notice></div>}
+
+      <div className="mb-6">
+        <TeamManagerCard teamId={id} managerId={team.manager_id} managerName={team.manager_name} managers={managers} disabled={!team.is_active} />
+      </div>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
         <Card>

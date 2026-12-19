@@ -213,9 +213,113 @@ await check("mobile drawer menu opens and signs out", async () => {
   await tc.page.waitForURL(`${BASE}/login`);
 });
 
-console.log("\n10. Server-side security (no reliance on hidden buttons)");
 const db = new pg.Pool({ connectionString: process.env.DATABASE_URL, options: "-c search_path=ldp_crm" });
 const q = async (text, params) => (await db.query(text, params)).rows;
+console.log("\nCustomers");
+const CUSTOMER = { name: "Suresh Patil", mobile: "9933300001" };
+let customerUrl = "";
+const tcc = await session({ width: 412, height: 915 });
+await login(tcc.page, TELE);
+await tcc.page.waitForURL(`${BASE}/telecaller`);
+await check("Telecaller adds a customer with stage, stars and a note", async () => {
+  await tcc.page.goto(`${BASE}/customers/new`);
+  await tcc.page.fill('input[name="full_name"]', CUSTOMER.name);
+  await tcc.page.fill('input[name="mobile"]', CUSTOMER.mobile);
+  await tcc.page.fill('input[name="district"]', "Thane");
+  await tcc.page.fill('textarea[name="address"]', "Shop 4, Station Road, Kalyan West");
+  await tcc.page.selectOption('select[name="status"]', "hot_deal");
+  await tcc.page.click('button[aria-label="4 stars"]');
+  await tcc.page.fill('textarea[name="note"]', "Runs 3 shops, wants the retail plan.");
+  await tcc.page.screenshot({ path: `${SHOTS}/13-add-customer-mobile.png`, fullPage: true });
+  await tcc.page.click('button:has-text("Save customer")');
+  await tcc.page.waitForURL(/\/customers\/[0-9a-f-]{36}\?created=1/);
+  customerUrl = tcc.page.url().split("?")[0];
+  await see(tcc.page, "Hot deal");
+  const [row] = await q("select status, rating, district from customers where mobile = $1", [CUSTOMER.mobile]);
+  assert(row?.status === "hot_deal" && row.rating === 4 && row.district === "Thane", JSON.stringify(row));
+});
+await check("follow-up needs a date, then the update is saved to the history", async () => {
+  await tcc.page.selectOption('select[name="status"]', "follow_up");
+  await tcc.page.fill('textarea[name="note"]', "Call back after Diwali stock count.");
+  await tcc.page.click('button:has-text("Save update")');
+  await see(tcc.page, "Pick the date to follow up.");
+  const d = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10);
+  await tcc.page.fill('input[name="next_follow_up"]', d);
+  await tcc.page.click('button:has-text("Save update")');
+  await see(tcc.page, "Update saved.");
+  await tcc.page.reload();
+  await see(tcc.page, "Call back after Diwali stock count.");
+  const [row] = await q("select status, rating, to_char(next_follow_up,'YYYY-MM-DD') as d from customers where mobile = $1", [CUSTOMER.mobile]);
+  assert(row.status === "follow_up" && row.rating === 4 && row.d === d, JSON.stringify(row));
+  assert((await q("select 1 from customer_updates u join customers c on c.id = u.customer_id where c.mobile = $1", [CUSTOMER.mobile])).length === 2, "two history rows");
+  await tcc.page.screenshot({ path: `${SHOTS}/14-customer-mobile.png`, fullPage: true });
+});
+await check("Telecaller dashboard and list show the customer", async () => {
+  await tcc.page.goto(`${BASE}/telecaller`);
+  await see(tcc.page, "My customers");
+  await tcc.page.screenshot({ path: `${SHOTS}/09-telecaller-mobile.png`, fullPage: true });
+  await tcc.page.goto(`${BASE}/customers`);
+  await tcc.page.getByText(CUSTOMER.name).first().waitFor();
+  await tcc.page.screenshot({ path: `${SHOTS}/15-customers-mobile.png`, fullPage: true });
+  await tcc.ctx.close();
+});
+await check("the Telecaller's manager sees the customer; others do not", async () => {
+  await mgr.page.goto(`${BASE}/customers`);
+  await mgr.page.getByText(CUSTOMER.name).first().waitFor();
+  await mgr.page.goto(`${BASE}/manager`);
+  await see(mgr.page, "Team customers");
+  for (const who of [TELE2, MANAGER2]) {
+    const s = await session();
+    await login(s.page, who);
+    await s.page.waitForURL(/\/(telecaller|manager)$/);
+    await s.page.goto(`${BASE}/customers`);
+    await see(s.page, "Customers");
+    assert(!(await s.page.getByText(CUSTOMER.name).count()), `${who.name} can see the customer in the list`);
+    const res = await s.page.goto(customerUrl);
+    assert(res.status() === 404, `${who.name} opened the customer page (${res.status()})`);
+    await s.ctx.close();
+  }
+});
+await check("Admin sees every customer, and a duplicate mobile is refused", async () => {
+  await admin.page.goto(`${BASE}/customers`);
+  await admin.page.getByText(CUSTOMER.name).first().waitFor();
+  await admin.page.screenshot({ path: `${SHOTS}/16-customers-admin.png`, fullPage: true });
+  await admin.page.goto(`${BASE}/customers/new`);
+  await admin.page.fill('input[name="full_name"]', "Someone Else");
+  await admin.page.fill('input[name="mobile"]', CUSTOMER.mobile);
+  await admin.page.click('button:has-text("Save customer")');
+  await see(admin.page, "already in the CRM");
+});
+await check("customer history cannot be edited or deleted in the database", async () => {
+  const refused = async (sql) => { try { await q(sql); return false; } catch { return true; } };
+  assert(await refused("delete from customer_updates"), "history deleted");
+  assert(await refused("update customer_updates set note = 'x'"), "history edited");
+});
+await check("Admin adds a new manager from a team and assigns them", async () => {
+  await admin.page.goto(`${BASE}/admin/teams/new`);
+  await admin.page.fill('input[name="name"]', "Delhi North");
+  await admin.page.click('button:has-text("Create team")');
+  await admin.page.waitForURL(/\/admin\/teams\/[0-9a-f-]{36}/);
+  const teamUrl = admin.page.url().split("?")[0];
+  await see(admin.page, "Team manager");
+  await admin.page.click('a:has-text("New manager")');
+  await admin.page.waitForURL(/role=sales_manager/);
+  assert((await admin.page.locator('select[name="role"]').inputValue()) === "sales_manager", "role preset");
+  await admin.page.fill('input[name="full_name"]', "Arjun Mehta");
+  await admin.page.fill('input[name="mobile"]', "9811100003");
+  await admin.page.fill('input[name="password"]', "Manager789");
+  await admin.page.click('button:has-text("Create employee")');
+  await admin.page.waitForURL(/\/admin\/employees\/[0-9a-f-]{36}\?created=1/);
+  await admin.page.goto(teamUrl);
+  await admin.page.selectOption('select[name="manager_id"] >> nth=0', { label: "Arjun Mehta" });
+  await admin.page.click('button:has-text("Assign manager")');
+  await see(admin.page, "Manager assigned.");
+  await admin.page.reload();
+  await see(admin.page, "Arjun Mehta leads this team.");
+  await admin.page.screenshot({ path: `${SHOTS}/17-team-manager.png`, fullPage: true });
+});
+
+console.log("\n10. Server-side security (no reliance on hidden buttons)");
 await check("there is no public sign-up page", async () => {
   const s = await session();
   for (const path of ["/signup", "/register"]) {
@@ -316,7 +420,7 @@ await check("Admin cannot deactivate a manager who still leads a team", async ()
 });
 await check("every admin action appears in the activity log", async () => {
   await admin.page.goto(`${BASE}/admin/activity`);
-  for (const label of ["Added employee", "Created team", "Transferred team", "Deactivated account", "Reset password"]) {
+  for (const label of ["Added employee", "Created team", "Transferred team", "Deactivated account", "Reset password", "Added customer"]) {
     await see(admin.page, label);
   }
 });

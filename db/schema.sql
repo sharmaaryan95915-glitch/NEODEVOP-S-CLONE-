@@ -164,3 +164,57 @@ create or replace trigger memberships_no_delete before delete on ldp_crm.team_me
   for each row execute function ldp_crm.audit_append_only();
 create or replace trigger assignments_no_delete before delete on ldp_crm.manager_assignments
   for each row execute function ldp_crm.audit_append_only();
+
+-- ---------------------------------------------------------------------------
+-- Customers (leads) and their follow-up history
+-- ---------------------------------------------------------------------------
+
+create table if not exists ldp_crm.customers (
+  id             uuid primary key default gen_random_uuid(),
+  full_name      text not null check (char_length(full_name) between 2 and 120),
+  mobile         text not null check (mobile ~ '^[6-9][0-9]{9}$'),
+  district       text check (char_length(district) <= 80),
+  address        text check (char_length(address) <= 500),
+  status         text not null default 'new'
+                 check (status in ('new', 'in_conversation', 'follow_up', 'hot_deal', 'converted', 'not_interested')),
+  rating         smallint check (rating between 1 and 5),
+  next_follow_up date,
+  owner_id       uuid not null references ldp_crm.profiles (id),
+  created_by     uuid not null references ldp_crm.profiles (id),
+  created_at     timestamptz not null default now(),
+  updated_at     timestamptz not null default now(),
+  constraint customers_mobile_unique unique (mobile)
+);
+create index if not exists customers_owner on ldp_crm.customers (owner_id, updated_at desc);
+create index if not exists customers_status on ldp_crm.customers (status);
+create index if not exists customers_follow_up on ldp_crm.customers (next_follow_up) where next_follow_up is not null;
+
+-- Every call or status change is a new row; rows are never edited or deleted.
+create table if not exists ldp_crm.customer_updates (
+  id             uuid primary key default gen_random_uuid(),
+  customer_id    uuid not null references ldp_crm.customers (id),
+  author_id      uuid not null references ldp_crm.profiles (id),
+  status         text not null
+                 check (status in ('new', 'in_conversation', 'follow_up', 'hot_deal', 'converted', 'not_interested')),
+  rating         smallint check (rating between 1 and 5),
+  next_follow_up date,
+  note           text check (char_length(note) <= 1000),
+  created_at     timestamptz not null default now()
+);
+create index if not exists customer_updates_customer on ldp_crm.customer_updates (customer_id, created_at desc);
+
+create or replace trigger customer_updates_append_only before update or delete on ldp_crm.customer_updates
+  for each row execute function ldp_crm.audit_append_only();
+
+-- A customer always belongs to an active employee.
+create or replace function ldp_crm.customer_owner_active() returns trigger
+language plpgsql set search_path = ldp_crm as $$
+begin
+  if (tg_op = 'INSERT' or new.owner_id is distinct from old.owner_id)
+     and not exists (select 1 from profiles where id = new.owner_id and is_active) then
+    raise exception 'A customer must be assigned to an active employee' using errcode = 'check_violation';
+  end if;
+  return new;
+end $$;
+create or replace trigger customers_owner_active before insert or update of owner_id on ldp_crm.customers
+  for each row execute function ldp_crm.customer_owner_active();

@@ -7,12 +7,14 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Avatar } from "@/components/employees/employee-list";
 import { formatMobile } from "@/lib/auth/identity";
 import { formatDate } from "@/lib/format";
+import { customerStats } from "@/lib/data/customers";
+import { CustomerSummary } from "@/components/customers/customer-summary";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
 export default async function TelecallerDashboard() {
   const me = await requireRole("telecaller");
-  const [manager, teams] = await Promise.all([getMyManager(), listTeams()]);
+  const [manager, teams, stats] = await Promise.all([getMyManager(), listTeams(), customerStats()]);
   const team = teams[0] ?? null;
 
   return (
@@ -21,6 +23,10 @@ export default async function TelecallerDashboard() {
         <p className="text-slate">Hello, {me.full_name.split(" ")[0]}</p>
         <h1 className="mt-1 text-2xl font-semibold sm:text-[28px]">Your workspace</h1>
       </header>
+
+      <div className="mb-4">
+        <CustomerSummary stats={stats} title="My customers" />
+      </div>
 
       <div className="grid gap-4 md:grid-cols-2">
         <Card>
@@ -64,12 +70,6 @@ export default async function TelecallerDashboard() {
         </Card>
       </div>
 
-      <Card className="mt-4">
-        <CardBody className="py-6">
-          <h2 className="text-base font-semibold">Leads and calls</h2>
-          <p className="mt-1 text-sm text-slate">Partner leads assigned to you and your call activity will appear here once lead management goes live.</p>
-        </CardBody>
-      </Card>
     </>
   );
 }

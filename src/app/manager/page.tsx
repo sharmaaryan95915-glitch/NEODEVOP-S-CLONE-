@@ -8,13 +8,15 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Avatar } from "@/components/employees/employee-list";
 import { formatMobile } from "@/lib/auth/identity";
+import { customerStats } from "@/lib/data/customers";
+import { CustomerSummary } from "@/components/customers/customer-summary";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
 export default async function ManagerDashboard() {
   const me = await requireRole("sales_manager");
   // RLS limits both lists to this manager's own teams and Telecallers
-  const [teams, people] = await Promise.all([listTeams(), listEmployees({ role: "telecaller" })]);
+  const [teams, people, stats] = await Promise.all([listTeams(), listEmployees({ role: "telecaller" }), customerStats()]);
   const active = people.filter((p) => p.is_active);
 
   return (
@@ -29,6 +31,10 @@ export default async function ManagerDashboard() {
         <Stat label="Telecallers" value={active.length} />
         <Stat label="Deactivated" value={people.length - active.length} className="hidden sm:block" />
       </section>
+
+      <div className="mb-6">
+        <CustomerSummary stats={stats} title="Team customers" showPeople />
+      </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
         {teams.length === 0 ? (

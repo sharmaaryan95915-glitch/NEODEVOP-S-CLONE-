@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { normalizeMobile } from "@/lib/auth/identity";
 import { ROLES } from "@/lib/roles";
+import { CUSTOMER_STATUSES } from "@/lib/customers";
 
 const uuid = z.uuid({ message: "Invalid selection." });
 const optionalUuid = z
@@ -88,6 +89,62 @@ export const setManagerSchema = z.object({
   telecaller_id: uuid,
   manager_id: optionalUuid,
 });
+
+// ---------------------------------------------------------------------------
+// Customers
+// ---------------------------------------------------------------------------
+
+const optionalText = (max: number, label: string) =>
+  z.string().trim().max(max, `Keep the ${label} under ${max} characters.`).transform((v) => v || null);
+
+const rating = z
+  .string()
+  .trim()
+  .transform((v) => (v === "" ? null : Number(v)))
+  .pipe(z.number().int().min(1).max(5).nullable());
+
+const followUpDate = z
+  .string()
+  .trim()
+  .transform((v) => v || null)
+  .pipe(z.iso.date({ message: "Pick a valid date." }).nullable());
+
+const customerStage = {
+  status: z.enum(CUSTOMER_STATUSES, { message: "Choose a status." }),
+  rating,
+  next_follow_up: followUpDate,
+  note: optionalText(1000, "note"),
+};
+
+const needsFollowUpDate = (d: { status: string; next_follow_up: string | null }) =>
+  d.status !== "follow_up" || Boolean(d.next_follow_up);
+const followUpMessage = { message: "Pick the date to follow up.", path: ["next_follow_up"] };
+
+export const createCustomerSchema = z
+  .object({
+    full_name: fullName,
+    mobile: mobileSchema,
+    district: optionalText(80, "district"),
+    address: optionalText(500, "address"),
+    owner_id: optionalUuid,
+    ...customerStage,
+  })
+  .refine(needsFollowUpDate, followUpMessage);
+
+export const updateCustomerSchema = z.object({
+  id: uuid,
+  full_name: fullName,
+  mobile: mobileSchema,
+  district: optionalText(80, "district"),
+  address: optionalText(500, "address"),
+  owner_id: optionalUuid,
+});
+
+export const customerUpdateSchema = z
+  .object({ customer_id: uuid, ...customerStage })
+  .refine(needsFollowUpDate, followUpMessage);
+
+export const teamManagerSchema = z.object({ team_id: uuid, manager_id: optionalUuid });
 
 /** First message per field, for showing next to inputs. */
 export function fieldErrors(error: z.ZodError): Record<string, string> {

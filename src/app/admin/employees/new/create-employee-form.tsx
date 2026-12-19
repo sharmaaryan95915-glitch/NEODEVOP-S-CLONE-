@@ -10,9 +10,9 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { FormMessage } from "@/components/ui/form-message";
 import { PasswordInput } from "@/components/employees/password-input";
 
-export function CreateEmployeeForm({ managers, teams }: { managers: Option[]; teams: Option[] }) {
+export function CreateEmployeeForm({ managers, teams, defaultRole = "telecaller" }: { managers: Option[]; teams: Option[]; defaultRole?: Role }) {
   const [state, action] = useActionState(createEmployee, initialActionState);
-  const [role, setRole] = useState<Role>("telecaller");
+  const [role, setRole] = useState<Role>(defaultRole);
   const e = state.fieldErrors ?? {};
 
   return (

@@ -1,6 +1,6 @@
 import "server-only";
 import type { PoolClient } from "pg";
-import { one, rows, withTransaction } from "@/lib/db/client";
+import { getDb, one, rows, withTransaction } from "@/lib/db/client";
 import type { ProfileRow, TeamDbRow } from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
 import { hashPassword } from "@/lib/auth/password";
@@ -316,5 +316,16 @@ export async function removeFromTeam(actor: CurrentProfile, profileId: string) {
     const p = await getProfileTx(tx, profileId);
     const prev = await setTeam(tx, p.id, null);
     if (prev) await audit(tx, "team.member_removed", "profile", p.id, { full_name: p.full_name, from_team_id: prev });
+  });
+}
+
+/** Changes only a team's Sales Manager; every current member's reporting line follows. */
+export async function setTeamManager(actor: CurrentProfile, teamId: string, managerId: string | null) {
+  requireUuid(teamId, "Team");
+  const pool = await getDb();
+  const t = await one<TeamDbRow>(pool, "select * from teams where id = $1", [teamId]);
+  if (!t) throw new AppError("Team not found.");
+  await updateTeam(actor, {
+    id: t.id, name: t.name, description: t.description ?? "", manager_id: managerId, is_active: t.is_active,
   });
 }

@@ -12,6 +12,7 @@ export class AppError extends Error {
 const DUPLICATE: Record<string, [string, string]> = {
   profiles_mobile_unique: ["This mobile number is already registered.", "mobile"],
   teams_name_unique: ["A team with this name already exists.", "name"],
+  customers_mobile_unique: ["This customer is already in the CRM.", "mobile"],
   one_active_membership: ["This person was just placed in another team. Refresh and try again.", ""],
   one_active_manager: ["This reporting line was just changed. Refresh and try again.", ""],
 };
