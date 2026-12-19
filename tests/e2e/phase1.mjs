@@ -1,6 +1,6 @@
 // End-to-end check of the Phase 1 completion criteria, driven in a real browser.
 // Needs: PostgreSQL (DATABASE_URL) with an empty ldp_crm schema, the app on BASE_URL, and
-// an Admin created with:  ADMIN_PASSWORD=Admin12345 npm run create-admin -- "Priya Admin" 9876543210
+// an Admin created with:  ADMIN_PASSWORD=Admin12345 npm run create-admin -- "Priya Admin" 9000000001  (a test-only number)
 //
 //   npm run test:e2e
 import { createRequire } from "node:module";
@@ -10,7 +10,7 @@ import { mkdirSync } from "node:fs";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const SHOTS = process.env.SHOT_DIR ?? "tests/e2e/screenshots";
-const ADMIN = { mobile: "9876543210", password: "Admin12345" };
+const ADMIN = { mobile: "9000000001", password: "Admin12345" };
 const MANAGER = { name: "Rohit Verma", mobile: "9811100001", password: "Manager123" };
 const MANAGER2 = { name: "Sneha Iyer", mobile: "9811100002", password: "Manager456" };
 const TELE = { name: "Kavya Nair", mobile: "9822200001", password: "Caller1234" };
@@ -72,7 +72,7 @@ await check("wrong password is rejected with a clear message", async () => {
   await admin.page.getByText("Mobile number or password is incorrect.").waitFor();
 });
 await check("1. Admin can log in (mobile typed with +91 and spaces)", async () => {
-  await login(admin.page, { mobile: "+91 98765 43210", password: ADMIN.password });
+  await login(admin.page, { mobile: "+91 90000 00001", password: ADMIN.password });
   await admin.page.waitForURL(`${BASE}/admin`);
   await admin.page.getByText("Organisation overview").waitFor();
 });

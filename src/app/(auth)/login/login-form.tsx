@@ -25,7 +25,7 @@ export function LoginForm({ notice }: { notice?: string }) {
             type="tel"
             inputMode="numeric"
             autoComplete="username"
-            placeholder="98765 43210"
+            placeholder="10-digit mobile number"
             maxLength={16}
             required
             className="tabular pl-12"

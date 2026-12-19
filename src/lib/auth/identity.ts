@@ -1,6 +1,6 @@
 /**
- * Accepts the ways people type an Indian mobile number (+91 98765 43210,
- * 098765-43210, 9876543210) and returns the bare 10 digits, or null.
+ * Accepts the ways people type an Indian mobile number (+91 9XXXX XXXXX,
+ * 09XXXX-XXXXX, 9XXXXXXXXX) and returns the bare 10 digits, or null.
  */
 export function normalizeMobile(input: string): string | null {
   let digits = input.replace(/\D/g, "");

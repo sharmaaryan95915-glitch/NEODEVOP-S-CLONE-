@@ -34,7 +34,8 @@ PostgreSQL schema `ldp_crm` (its own schema, so it never touches other tables in
 docker run -d --name ldp-pg -e POSTGRES_PASSWORD=devpass -e POSTGRES_DB=payandserve_db -p 5433:5432 postgres:16
 cp .env.example .env.local
 npm install
-ADMIN_PASSWORD=Admin12345 npm run create-admin -- "Your Name" 9876543210
+ADMIN_PASSWORD=Admin12345 npm run create-admin -- "Your Name" <10-digit-mobile>
+# (the browser test expects: ADMIN_PASSWORD=Admin12345 npm run create-admin -- "Priya Admin" 9000000001)
 npm run dev
 ```
 

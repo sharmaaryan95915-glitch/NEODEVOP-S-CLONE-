@@ -4,8 +4,8 @@
 // instead set BOOTSTRAP_ADMIN_NAME / _MOBILE / _PASSWORD: the app then creates
 // the first Admin itself on start-up, only while no Admin exists.)
 //
-//   DATABASE_URL="postgres://..." node scripts/create-admin.mjs "Full Name" 9876543210
-//   (or: npm run create-admin -- "Full Name" 9876543210, which reads .env.local)
+//   DATABASE_URL="postgres://..." node scripts/create-admin.mjs "Full Name" <10-digit-mobile>
+//   (or: npm run create-admin -- "Full Name" <10-digit-mobile>, which reads .env.local)
 //
 // The password is read from ADMIN_PASSWORD or asked for interactively.
 // Only a scrypt hash of it is stored, never the password itself.
@@ -25,7 +25,7 @@ function fail(msg) {
   exit(1);
 }
 
-if (!fullName || !rawMobile) fail('Usage: node scripts/create-admin.mjs "Full Name" 9876543210');
+if (!fullName || !rawMobile) fail('Usage: node scripts/create-admin.mjs "Full Name" <10-digit-mobile>');
 if (!url) fail("Set DATABASE_URL (see .env.example).");
 
 let mobile = rawMobile.replace(/\D/g, "");
