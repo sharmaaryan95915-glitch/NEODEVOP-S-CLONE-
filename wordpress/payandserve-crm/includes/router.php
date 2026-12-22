@@ -83,6 +83,17 @@ function psc_dispatch($route) {
         case 'team':
             if ($me['role'] === 'psc_sales_manager' && count($parts) === 1) return psc_render('my-team', ['me' => $me], 'My team');
             break;
+        case 'manager-assignment':
+            if ($admin && count($parts) === 1) return psc_page_manager_assignment();
+            break;
+        case 'hierarchy':
+            if ($admin && count($parts) === 1) return psc_render('hierarchy', [], 'Reporting hierarchy');
+            break;
+        case 'meeting-sessions':
+        case 'ldp-models':
+        case 'system-settings':
+            if ($admin && count($parts) === 1) return psc_render('planned', ['module' => PSC_PLANNED[$first]], PSC_PLANNED[$first][0]);
+            break;
         case 'activity':
             if ($admin && count($parts) === 1) return psc_render('activity', [], 'Activity log');
             break;
@@ -228,6 +239,17 @@ function psc_page_team($id) {
     $message = '';
     if (isset($handlers[$form])) [$errors, $message] = psc_handle("psc_team_{$form}_$id", $handlers[$form]);
     psc_render('team', ['team' => psc_get_team($id), 'errors' => $errors, 'message' => $message, 'form' => $form], 'Team');
+}
+
+function psc_page_manager_assignment() {
+    [$errors, $message] = psc_handle('psc_manager_assignment', function () {
+        $tid = (int) ($_POST['telecaller_id'] ?? 0);
+        $mid = (int) ($_POST['manager_id'] ?? 0);
+        psc_set_reporting_manager($tid, $mid);
+        $t = psc_profile($tid);
+        return $mid ? 'Reporting manager saved for ' . $t['full_name'] . '.' : $t['full_name'] . ' no longer has a reporting manager.';
+    });
+    psc_render('manager-assignment', ['errors' => $errors, 'message' => $message], 'Manager assignment');
 }
 
 function psc_page_account($me) {

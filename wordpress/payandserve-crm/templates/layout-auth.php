@@ -27,7 +27,7 @@ $backdrop = $picture ? '<img class="backdrop" src="' . esc_url($picture) . '" al
         <p class="auth-headline"><?php echo psc_h(psc_text('login_headline')); ?></p>
         <p class="auth-sub"><?php echo nl2br(psc_h(psc_text('login_subtext'))); ?></p>
       </div>
-      <div class="auth-foot"><span><?php echo psc_h(psc_text('login_footer')); ?></span><a href="<?php echo esc_url(home_url('/')); ?>">Visit our website</a></div>
+      <div class="auth-foot"><span><?php echo psc_h(psc_text('login_footer')); ?></span><?php if (!defined('PSC_THEME_MODE')) : ?><a href="<?php echo esc_url(home_url('/')); ?>">Visit our website</a><?php endif; ?></div>
     </div>
   </aside>
   <main class="auth-main">

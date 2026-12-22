@@ -55,21 +55,16 @@ Edit your public website as usual under **Pages**, **Appearance** and **Media**.
 1. Go to **Appearance › Menus**, or the Site Editor's Navigation.
 2. Add a **Custom Link** to `https://yourdomain.com/crm/login`, labelled **Staff login**.
 
-## 5. Install the website theme (optional)
+## Easiest way: install the CRM as a theme
 
-`payandserve-theme.zip` gives your public website the same blue, cyan and white look as the CRM, with a Staff login button that opens the CRM.
+`payandserve-theme.zip` holds the whole CRM. With it, your site address opens the CRM sign-in page directly, followed by the Admin, Sales Manager and Telecaller screens, in the same design as the web version. You don't need the plugin.
 
 1. In wp-admin go to **Appearance › Themes › Add New Theme › Upload Theme**.
-2. Choose `payandserve-theme.zip`, click **Install Now**, then **Activate**. Your home page now shows the Pay&Serve sections and logo.
-3. Go to **Appearance › Editor** to change anything by clicking on it:
-   - **Pages and Templates:** open the home page and click any text, picture or button to change it. Click **+** to add a section, or browse **Patterns › Pay&Serve** for ready-made ones: hero, services, how it works, call to action, contact.
-   - **Pictures:** click the hero picture › **Replace** › upload your own photo.
-   - **Logo:** click the logo in the header › **Replace**.
-   - **Styles** (the half-filled circle icon, top right): change colours, fonts, sizes and spacing for the whole site.
-   - **Navigation:** change the menu links.
-4. Click **Save** (top right). Changes are live at once.
+2. Choose `payandserve-theme.zip`, click **Install Now**, then **Activate**.
+3. Do steps 2 and 3 above: Permalinks › Post name › Save, then **Pay&Serve CRM › CRM Admins** to create your admin.
+4. Open your site, for example `https://lead.payandserve.com`. The sign-in page appears.
 
-Replace the contact details ("Your phone number", "Your email address", "Your office address") with your real ones before you share the site.
+If the plugin is also installed, nothing clashes: the theme uses the plugin's copy. You can deactivate the plugin under Plugins if you like.
 
 ## How it keeps data safe
 

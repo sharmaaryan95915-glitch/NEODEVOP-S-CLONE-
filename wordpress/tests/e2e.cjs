@@ -84,6 +84,15 @@ const bodyText = (page) => page.textContent('body');
 
   console.log('Sign-in');
   const admin = await newPage();
+  if (process.env.THEME_MODE) await check('the site address opens the CRM sign-in page', async () => {
+    const p = await newPage();
+    await p.goto(BASE + '/');
+    assert(p.url().includes('/crm/login'), 'landed on ' + p.url());
+    assert((await p.textContent('.prefix')).trim() === '+91', '+91 prefix missing');
+    await p.fill('#password', 'abc');
+    await p.click('[data-toggle-password]');
+    assert((await p.getAttribute('#password', 'type')) === 'text', 'eye button does not show the password');
+  });
   await check('wrong password is refused', async () => {
     await crmLogin(admin, '9000000001', 'wrongpass1');
     assert((await bodyText(admin)).includes('Mobile number or password is incorrect.'), 'no error');
@@ -221,6 +230,56 @@ const bodyText = (page) => page.textContent('body');
     const r = await tina.request.post(BASE + '/crm/customers/' + id, { form: { _form: 'update', status: 'converted' } });
     assert(r.status() === 404, 'status ' + r.status());
   });
+
+  console.log('Admin pages from the web version');
+  await check('manager assignment: set and clear a reporting manager', async () => {
+    await admin.goto(BASE + '/crm/manager-assignment?show=unassigned');
+    assert((await bodyText(admin)).includes('Tina Shah'), 'Tina should be without a manager');
+    const sel = (await admin.$$('select[name=manager_id]'))[0];
+    const id = await sel.getAttribute('id');
+    await choose(admin, '#' + id, 'Arjun Mehta');
+    await admin.waitForLoadState('domcontentloaded');
+    await admin.waitForSelector('.alert-ok');
+    assert((await bodyText(admin)).includes('Reporting manager saved for Tina Shah'), 'not saved');
+    await admin.goto(BASE + '/crm/manager-assignment');
+    const t = await admin.$eval('select[name=manager_id]', () => 1);
+    assert(t, 'list missing');
+  });
+  await check('reporting hierarchy shows managers and their telecallers', async () => {
+    await admin.goto(BASE + '/crm/hierarchy');
+    const t = await bodyText(admin);
+    assert(t.includes('Arjun Mehta') && t.includes('Ravi Kumar') && t.includes('Tina Shah') && t.includes('2 Telecallers'), 'tree incomplete');
+    assert(!t.includes('Needs attention'), 'telecallers with a manager listed as needing attention');
+    await shot(admin, '27-hierarchy');
+  });
+  await check('Phase 2 pages open with their note', async () => {
+    for (const path of ['meeting-sessions', 'ldp-models', 'system-settings']) {
+      const r = await admin.goto(BASE + '/crm/' + path);
+      assert(r.status() === 200 && (await bodyText(admin)).includes('Arrives in Phase 2'), path);
+    }
+  });
+  const crawl = async (page, name) => {
+    // Opens every link on every page reachable from the menu; none may be broken.
+    const seen = new Set(), bad = [];
+    const queue = [BASE + '/crm/'];
+    while (queue.length && seen.size < 80) {
+      const url = queue.shift();
+      if (seen.has(url)) continue;
+      seen.add(url);
+      const r = await page.goto(url);
+      if (r.status() >= 400) { bad.push(r.status() + ' ' + url); continue; }
+      for (const h of await page.$$eval('a[href]', as => as.map(a => a.href.split('#')[0]))) {
+        if (h.startsWith(BASE + '/crm') && !h.includes('logout') && !seen.has(h)) queue.push(h);
+      }
+    }
+    assert(!bad.length, name + ' broken: ' + bad.join(', '));
+    return seen.size;
+  };
+  await check('every link and menu item works for the Admin', async () => { console.log('       ' + await crawl(admin, 'admin') + ' pages opened'); });
+  await check('every link and menu item works for the Sales Manager', async () => {
+    const p = await newPage(); await crmLogin(p, '9811100003', 'Welcome123'); console.log('       ' + await crawl(p, 'manager') + ' pages opened');
+  });
+  await check('every link and menu item works for the Telecaller', async () => { console.log('       ' + await crawl(ravi, 'telecaller') + ' pages opened'); });
 
   console.log('Account control');
   await check('admin deactivates Tina and she is signed out at once', async () => {

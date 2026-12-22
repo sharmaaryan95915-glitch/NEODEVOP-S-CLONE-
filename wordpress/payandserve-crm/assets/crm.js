@@ -4,7 +4,7 @@
 
   // Mobile menu
   var sidebar = document.getElementById('sidebar');
-  var scrim = document.querySelector('[data-menu-close]');
+  var scrim = document.querySelector('.scrim');
   var toggle = document.querySelector('[data-menu-toggle]');
   function setMenu(open) {
     if (!sidebar) return;
@@ -13,7 +13,7 @@
     if (toggle) toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
   if (toggle) toggle.addEventListener('click', function () { setMenu(!sidebar.classList.contains('open')); });
-  if (scrim) scrim.addEventListener('click', function () { setMenu(false); });
+  document.querySelectorAll('[data-menu-close]').forEach(function (el) { el.addEventListener('click', function () { setMenu(false); }); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') setMenu(false); });
 
   // Show / hide password
@@ -22,7 +22,13 @@
       var input = btn.parentNode.querySelector('input');
       var show = input.type === 'password';
       input.type = show ? 'text' : 'password';
-      btn.textContent = show ? 'Hide' : 'Show';
+      var icons = btn.querySelectorAll('[data-eye]');
+      if (icons.length) {
+        icons.forEach(function (i) { i.hidden = (i.getAttribute('data-eye') === 'off') !== show; });
+        btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      } else {
+        btn.textContent = show ? 'Hide' : 'Show';
+      }
     });
   });
 
@@ -85,4 +91,11 @@
     role.addEventListener('change', update);
     update();
   }
+})();
+
+// Manager assignment: save as soon as a manager is picked (the Save button stays for no-JS use).
+(function () {
+  document.querySelectorAll('form[data-autosubmit] select').forEach(function (sel) {
+    sel.addEventListener('change', function () { sel.form.requestSubmit ? sel.form.requestSubmit() : sel.form.submit(); });
+  });
 })();

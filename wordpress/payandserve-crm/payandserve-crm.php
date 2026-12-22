@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Pay&Serve LDP CRM
  * Description:       Partner acquisition CRM for the Pay&Serve LDP team: Admins, Sales Managers and Telecallers, teams, customers and an activity log. Staff use it at /crm on your site.
- * Version:           1.0.0
+ * Version:           1.1.0
  * Requires at least: 6.4
  * Requires PHP:      7.4
  * Author:            Pay&Serve
@@ -12,7 +12,7 @@
 
 defined('ABSPATH') || exit;
 
-define('PSC_VERSION', '1.0.0');
+define('PSC_VERSION', '1.1.0');
 define('PSC_DB_VERSION', '1');
 define('PSC_FILE', __FILE__);
 define('PSC_DIR', plugin_dir_path(__FILE__));

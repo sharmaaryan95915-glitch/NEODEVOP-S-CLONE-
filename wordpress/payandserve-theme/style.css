@@ -1,13 +1,13 @@
 /*
-Theme Name: Pay&Serve
+Theme Name: Pay&Serve LDP CRM
 Theme URI: https://payandserve.com
 Author: Pay&Serve
-Description: Website theme for Pay&Serve, in the same blue, cyan and white as the Pay&Serve CRM. Every page, section, picture, colour, font and menu can be changed in Appearance › Editor. Includes ready-made sections (hero, services, how it works, become a partner, contact) and a Staff login button for the CRM.
-Version: 1.0.0
+Description: The Pay&Serve LDP CRM as a theme. Activate it and the whole site becomes the CRM: the sign-in page first, then the Admin, Sales Manager and Telecaller screens. Change the logo, sign-in picture, colours, names, texts, customer stages and districts in wp-admin › Pay&Serve CRM › Customize.
+Version: 1.1.0
 Requires at least: 6.4
 Tested up to: 7.2
 Requires PHP: 7.4
 License: GNU General Public License v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
-Text Domain: payandserve
+Text Domain: payandserve-crm
 */

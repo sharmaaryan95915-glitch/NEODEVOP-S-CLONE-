@@ -123,7 +123,7 @@ function psc_admin_customize_page() {
     <div class="wrap psc-wrap">
       <h1>Customize the CRM</h1>
       <p>Changes go live for everyone as soon as you save. Staff use the CRM at <a href="<?php echo esc_url(psc_url()); ?>" target="_blank"><?php echo esc_html(psc_url()); ?></a>.
-        Your public website pages, menus and pictures are edited as usual under <a href="<?php echo esc_url(admin_url('edit.php?post_type=page')); ?>">Pages</a> and <a href="<?php echo esc_url(admin_url('customize.php')); ?>">Appearance</a>.</p>
+        <?php if (!defined('PSC_THEME_MODE')) : ?>Your public website pages, menus and pictures are edited as usual under <a href="<?php echo esc_url(admin_url('edit.php?post_type=page')); ?>">Pages</a> and <a href="<?php echo esc_url(admin_url('customize.php')); ?>">Appearance</a>.<?php endif; ?></p>
       <?php if ($notice === ['ok']) : ?><div class="notice notice-success"><p>Saved. The changes are live.</p></div>
       <?php elseif ($notice) : ?><div class="notice notice-warning"><p>Saved, with notes:</p><ul><?php foreach ($notice as $n) echo '<li>' . esc_html($n) . '</li>'; ?></ul></div><?php endif; ?>
 
