@@ -1,8 +1,10 @@
 #!/bin/sh
-# Builds dist/payandserve-crm.zip, ready for WordPress > Plugins > Upload Plugin.
+# Builds dist/payandserve-crm.zip (plugin) and dist/payandserve-theme.zip (theme), ready for WordPress uploads.
 set -e
 cd "$(dirname "$0")"
 mkdir -p ../dist
-rm -f ../dist/payandserve-crm.zip
-zip -qr ../dist/payandserve-crm.zip payandserve-crm -x '*.DS_Store'
-echo "Built dist/payandserve-crm.zip"
+for d in payandserve-crm payandserve-theme; do
+  rm -f ../dist/$d.zip
+  zip -qr ../dist/$d.zip $d -x '*.DS_Store'
+  echo "Built dist/$d.zip"
+done

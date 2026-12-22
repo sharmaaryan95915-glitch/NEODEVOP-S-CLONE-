@@ -1,0 +1,14 @@
+/* Small additions that theme.json cannot express. Colours and fonts live in theme.json, so Appearance › Editor › Styles changes them. */
+.is-style-card { background: var(--wp--preset--color--white); border: 1px solid var(--wp--preset--color--line); border-radius: 16px; box-shadow: var(--wp--preset--shadow--card); }
+.wp-block-button.is-style-light .wp-block-button__link { background: var(--wp--preset--color--white); color: var(--wp--preset--color--navy); }
+.wp-block-button.is-style-light .wp-block-button__link:hover { background: var(--wp--preset--color--mist); }
+.wp-block-button.is-style-outline .wp-block-button__link { border-width: 1.5px; }
+.psc-site-header { position: sticky; top: 0; z-index: 20; backdrop-filter: saturate(1.4) blur(10px); background: color-mix(in srgb, var(--wp--preset--color--white) 88%, transparent); }
+.admin-bar .psc-site-header { top: 32px; }
+@media (max-width: 782px) { .admin-bar .psc-site-header { top: 46px; } }
+.psc-step-number { font-family: var(--wp--preset--font-family--heading); font-variant-numeric: tabular-nums; }
+.psc-hero .wp-block-media-text__media img { border-radius: 20px; }
+:where(a, button, input, select, textarea):focus-visible { outline: 3px solid var(--wp--preset--color--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+.psc-hero .wp-block-media-text > .wp-block-media-text__content { padding-left: 0; padding-right: 0; }
+@media (min-width: 601px) { .psc-hero .wp-block-media-text.has-media-on-the-right > .wp-block-media-text__content { padding-right: clamp(1.5rem, 5vw, 4rem); } }
