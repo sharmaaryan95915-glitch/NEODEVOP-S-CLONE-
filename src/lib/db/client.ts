@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { Pool, type PoolClient, type QueryResultRow } from "pg";
@@ -37,7 +38,8 @@ export function getDb(): Promise<Pool> {
   if (!cache.ready) {
     const pool = new Pool({
       ...connectionConfig(serverEnv.databaseUrl()),
-      max: 5,
+      // Serverless hosts (Vercel) run many small instances: keep each one to a couple of connections.
+      max: process.env.VERCEL ? 2 : 5,
       connectionTimeoutMillis: 10_000,
       idleTimeoutMillis: 30_000,
       options: "-c search_path=ldp_crm",
@@ -46,11 +48,21 @@ export function getDb(): Promise<Pool> {
     cache.pool = pool;
     cache.ready = (async () => {
       const ddl = await readFile(path.join(process.cwd(), "db", "schema.sql"), "utf8");
+      // The schema's comment holds a hash of the last schema.sql applied, so cold starts skip unchanged DDL.
+      const version = `ldp-schema ${createHash("sha256").update(ddl).digest("hex").slice(0, 16)}`;
+      const current = await pool.query<{ v: string | null }>(
+        "select obj_description(oid, 'pg_namespace') as v from pg_namespace where nspname = 'ldp_crm'",
+      );
+      if (current.rows[0]?.v === version) {
+        await bootstrapAdmin(pool);
+        return pool;
+      }
       const c = await pool.connect();
       try {
         await c.query("begin");
         await c.query("select pg_advisory_xact_lock(724001)"); // one migrator at a time
         await c.query(ddl);
+        await c.query(`comment on schema ldp_crm is '${version}'`);
         await c.query("commit");
       } catch (e) {
         await c.query("rollback").catch(() => {});

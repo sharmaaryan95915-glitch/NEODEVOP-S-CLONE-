@@ -9,6 +9,8 @@ const nextConfig: NextConfig = {
   // Authenticated pages are rendered per request from the session cookie.
   cacheComponents: false,
   poweredByHeader: false,
+  // The app reads db/schema.sql at runtime; make sure serverless bundles (Vercel) include it.
+  outputFileTracingIncludes: { "/**": ["./db/schema.sql"] },
   turbopack: {
     rules: {
       "*.css": {
