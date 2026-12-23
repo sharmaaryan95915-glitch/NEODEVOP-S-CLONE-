@@ -210,7 +210,7 @@ details.edit summary { cursor: pointer; padding: 12px 18px; font-weight: 600; co
 .field label { display: block; font-size: 14px; font-weight: 600; color: var(--ink); margin-bottom: 6px; }
 .req { color: var(--danger); }
 .field input[type=text], .field input[type=tel], .field input[type=password], .field input[type=date], .field input:not([type]), .field select, .field textarea,
-.filters input, .filters select {
+.filters input, .filters select, .add-member select, .assign-row select {
   width: 100%; min-height: 44px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--body);
   font: inherit; font-size: 15px; transition: border-color .15s; }
 .field textarea { min-height: 84px; resize: vertical; }
@@ -312,3 +312,5 @@ details.edit summary { cursor: pointer; padding: 12px 18px; font-weight: 600; co
 .assign-row select { flex: 1; }
 @media (min-width: 640px) { .assign-row { grid-template-columns: 1fr minmax(0, 360px); align-items: center; } }
 [hidden] { display: none !important; }
+.add-member { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0; }
+.add-member select { flex: 1 1 240px; }

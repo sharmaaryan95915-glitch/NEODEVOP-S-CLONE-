@@ -216,6 +216,25 @@ const bodyText = (page) => page.textContent('body');
     assert(r.status() === 200, 'manager detail status ' + r.status());
   });
 
+  await check('manager adds a Telecaller with no team to their team, then removes her', async () => {
+    await arjun.goto(BASE + '/crm/team');
+    await choose(arjun, 'select[name=user_id]', 'Tina Shah');
+    await arjun.click('button:has-text("Add to team")');
+    await arjun.waitForLoadState('domcontentloaded');
+    let t = await bodyText(arjun);
+    assert(t.includes('Tina Shah joined your team.'), 'not added: ' + t.slice(0, 200));
+    await shot(arjun, '28-manager-team');
+    await arjun.click('tr:has-text("Tina Shah") button:has-text("Remove")');
+    await arjun.waitForLoadState('domcontentloaded');
+    t = await bodyText(arjun);
+    assert(t.includes('Tina Shah was taken out of your team.'), 'not removed');
+  });
+  await check('telecaller menu shows only Dashboard, Customers and Profile', async () => {
+    const labels = (await ravi.$$eval('.bottom-nav a span:last-child', els => els.map(e => e.textContent.trim()))).join(',');
+    assert(labels === 'Dashboard,Customers,Profile', 'menu: ' + labels);
+    const r = await ravi.request.post(BASE + '/crm/team', { form: { _form: 'add', team_id: '1', user_id: '1' } });
+    assert(r.status() === 404, 'telecaller reached My team: ' + r.status());
+  });
   const tina = await newPage();
   await check('another telecaller cannot see the customer', async () => {
     await crmLogin(tina, '9811100002', 'Welcome123');

@@ -137,3 +137,76 @@ function psc_remove_team_member($team_id, $user_id) {
         psc_audit('team.member_removed', 'team', $team_id, ['user_id' => $user_id]);
     });
 }
+
+// ---- Sales Managers run their own teams ------------------------------------------------
+// A Sales Manager can add Telecallers who are in no team to a team they lead, and take
+// them out again. Only Admins create accounts or move people between teams.
+
+/** The signed-in Sales Manager, read fresh from the database; anyone else is refused. */
+function psc_require_manager() {
+    $me = psc_me();
+    $fresh = $me ? psc_profile($me['id']) : null;
+    if (!$fresh || !$fresh['is_active'] || $fresh['role'] !== 'psc_sales_manager') throw new PSC_Error('Only Sales Managers can change their team here.');
+    return $fresh;
+}
+
+/** A team the manager leads, or an error. */
+function psc_led_team($manager, $team_id) {
+    $team = psc_get_team($team_id);
+    if (!$team || (int) $team['manager_id'] !== (int) $manager['id']) throw new PSC_Error('You can only change teams you lead.');
+    if (!$team['is_active']) throw new PSC_Error('This team is closed.');
+    return $team;
+}
+
+/** Active Telecallers who are in no team: the people a Sales Manager may add. id => name. */
+function psc_free_telecallers() {
+    global $wpdb;
+    $taken = array_map('intval', $wpdb->get_col("SELECT current_user_id FROM " . psc_t('team_members') . " WHERE current_user_id IS NOT NULL"));
+    $out = [];
+    foreach (get_users(['role' => 'psc_telecaller', 'orderby' => 'display_name', 'exclude' => $taken, 'number' => 2000]) as $u) {
+        if (psc_is_active_user($u->ID)) $out[$u->ID] = $u->display_name . ' (' . psc_format_mobile($u->user_login) . ')';
+    }
+    return $out;
+}
+
+function psc_manager_add_member($team_id, $user_id) {
+    $m = psc_require_manager();
+    $team = psc_led_team($m, $team_id);
+    $p = psc_profile($user_id);
+    if (!$p || !$p['is_active'] || $p['role'] !== 'psc_telecaller') throw new PSC_Error('Choose an active Telecaller.', 'user_id');
+    psc_tx(function () use ($team, $p, $m) {
+        global $wpdb;
+        $current = $wpdb->get_row($wpdb->prepare("SELECT team_id FROM " . psc_t('team_members') . " WHERE current_user_id = %d FOR UPDATE", $p['id']), ARRAY_A);
+        if ($current) throw new PSC_Error($p['full_name'] . ' is already in a team. Ask your Admin to move them.', 'user_id');
+        psc_place_in_team($team['id'], $p['id'], $m['id']);
+        // They now report to this manager, unless they already report to someone.
+        $link = $wpdb->get_var($wpdb->prepare("SELECT manager_id FROM " . psc_t('manager_links') . " WHERE current_telecaller_id = %d FOR UPDATE", $p['id']));
+        if (!$link) {
+            psc_link_manager($p['id'], $m['id'], $m['id']);
+            psc_audit('employee.manager_changed', 'employee', $p['id'], ['from' => null, 'to' => $m['id']]);
+        }
+    });
+    return $p;
+}
+
+function psc_manager_remove_member($team_id, $user_id) {
+    $m = psc_require_manager();
+    $team = psc_led_team($m, $team_id);
+    $p = psc_profile($user_id);
+    if (!$p || $p['role'] !== 'psc_telecaller') throw new PSC_Error('You can only take Telecallers out of your team.');
+    psc_tx(function () use ($team, $p, $m) {
+        global $wpdb;
+        $n = psc_check_db($wpdb->query($wpdb->prepare(
+            "UPDATE " . psc_t('team_members') . " SET ended_at = %s, ended_by = %d, end_reason = 'removed', current_user_id = NULL WHERE team_id = %d AND current_user_id = %d",
+            psc_now(), $m['id'], $team['id'], $p['id']
+        )));
+        if (!$n) throw new PSC_Error('This person is not in the team any more.');
+        psc_audit('team.member_removed', 'team', $team['id'], ['user_id' => $p['id']]);
+        $link = (int) $wpdb->get_var($wpdb->prepare("SELECT manager_id FROM " . psc_t('manager_links') . " WHERE current_telecaller_id = %d FOR UPDATE", $p['id']));
+        if ($link === (int) $m['id']) {
+            psc_end_manager_link($p['id'], $m['id']);
+            psc_audit('employee.manager_changed', 'employee', $p['id'], ['from' => $m['id'], 'to' => null]);
+        }
+    });
+    return $p;
+}

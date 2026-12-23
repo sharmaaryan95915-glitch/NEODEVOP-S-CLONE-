@@ -81,7 +81,7 @@ function psc_dispatch($route) {
             if (count($parts) === 1) return psc_render('teams', [], 'Teams');
             break;
         case 'team':
-            if ($me['role'] === 'psc_sales_manager' && count($parts) === 1) return psc_render('my-team', ['me' => $me], 'My team');
+            if ($me['role'] === 'psc_sales_manager' && count($parts) === 1) return psc_page_my_team($me);
             break;
         case 'manager-assignment':
             if ($admin && count($parts) === 1) return psc_page_manager_assignment();
@@ -250,6 +250,21 @@ function psc_page_manager_assignment() {
         return $mid ? 'Reporting manager saved for ' . $t['full_name'] . '.' : $t['full_name'] . ' no longer has a reporting manager.';
     });
     psc_render('manager-assignment', ['errors' => $errors, 'message' => $message], 'Manager assignment');
+}
+
+function psc_page_my_team($me) {
+    [$errors, $message] = psc_handle('psc_my_team', function () {
+        $team_id = (int) ($_POST['team_id'] ?? 0);
+        $user_id = (int) ($_POST['user_id'] ?? 0);
+        if (($_POST['_form'] ?? '') === 'remove') {
+            $p = psc_manager_remove_member($team_id, $user_id);
+            return $p['full_name'] . ' was taken out of your team.';
+        }
+        if (!$user_id) throw new PSC_Error('Choose a Telecaller to add.', 'user_id');
+        $p = psc_manager_add_member($team_id, $user_id);
+        return $p['full_name'] . ' joined your team.';
+    });
+    psc_render('my-team', ['me' => $me, 'errors' => $errors, 'message' => $message], 'My team');
 }
 
 function psc_page_account($me) {
