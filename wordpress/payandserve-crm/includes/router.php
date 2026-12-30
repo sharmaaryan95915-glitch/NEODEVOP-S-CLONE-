@@ -18,9 +18,25 @@ add_filter('query_vars', function ($v) { $v[] = 'psc_route'; return $v; });
 function psc_current_route() {
     $r = get_query_var('psc_route');
     if ($r === '' && isset($_GET['psc_route'])) $r = sanitize_text_field(wp_unslash($_GET['psc_route']));
+    if ($r === '' || $r === null) {
+        // Also recognise /crm/... from the address itself, so the CRM opens even when the
+        // site's address rules were not refreshed (Settings > Permalinks not saved yet).
+        $path = (string) parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
+        $base = rtrim((string) parse_url(home_url('/'), PHP_URL_PATH), '/');
+        if (preg_match('#^' . preg_quote($base, '#') . '/crm(?:/(.*))?$#', $path, $m)) {
+            $r = isset($m[1]) && trim($m[1], '/') !== '' ? $m[1] : '/';
+        }
+    }
     if ($r === '' || $r === null) return null;
     return trim(preg_replace('#[^a-z0-9/_-]#i', '', $r), '/');
 }
+
+// If the /crm address rules are missing (a plugin or setting reset them), add them back once.
+add_action('init', function () {
+    if (!get_option('permalink_structure')) return;
+    $rules = get_option('rewrite_rules');
+    if (is_array($rules) && !isset($rules['^crm/?$'])) flush_rewrite_rules(false);
+}, 99);
 
 add_action('template_redirect', function () {
     $route = psc_current_route();
@@ -36,7 +52,15 @@ add_filter('redirect_canonical', function ($url) {
 
 
 function psc_dispatch($route) {
+    status_header(200);
     nocache_headers();
+    // Never let a page cache (LiteSpeed Cache, WP Super Cache, W3TC, host caches) store CRM pages:
+    // each page is private to the signed-in person and its forms carry one-time tokens.
+    if (!defined('DONOTCACHEPAGE')) define('DONOTCACHEPAGE', true);
+    if (!defined('DONOTCACHEOBJECT')) define('DONOTCACHEOBJECT', true);
+    if (!defined('DONOTMINIFY')) define('DONOTMINIFY', true);
+    header('X-LiteSpeed-Cache-Control: no-cache');
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0, private');
     header('X-Frame-Options: DENY');
     header('Referrer-Policy: strict-origin-when-cross-origin');
     $parts = $route === '' ? [] : explode('/', $route);

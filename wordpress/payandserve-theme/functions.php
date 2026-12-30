@@ -7,7 +7,7 @@
 defined('ABSPATH') || exit;
 
 if (!defined('PSC_VERSION')) {
-    define('PSC_VERSION', '1.1.0');
+    define('PSC_VERSION', '1.1.1');
     define('PSC_DB_VERSION', '1');
     define('PSC_THEME_MODE', true);
     define('PSC_DIR', trailingslashit(get_template_directory()) . 'crm/');

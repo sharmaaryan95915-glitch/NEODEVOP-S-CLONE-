@@ -35,6 +35,8 @@ function psc_redirect($path = '', $args = []) {
 /** Runs $fn inside a database transaction; any exception rolls everything back. */
 function psc_tx(callable $fn) {
     global $wpdb;
+    // Fail within seconds rather than leave the page loading if a row is locked.
+    $wpdb->query('SET SESSION innodb_lock_wait_timeout = 10');
     $wpdb->query('START TRANSACTION');
     try {
         $result = $fn();
